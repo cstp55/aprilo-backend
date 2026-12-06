@@ -1,0 +1,17 @@
+{
+  "aprilo-hr-safety-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/guard-dangerous-commands.ps1",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

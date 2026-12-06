@@ -105,12 +105,12 @@ class NavigationService
             $hasEcom = ! $owner || ($organization?->hasActiveProductCategory('ecommerce') ?? false);
             $hasHr = ! $owner || ($organization?->hasActiveProductCategory('hr') ?? false) || ($organization?->hasActiveProductCategory('aprilo-hr') ?? false);
 
-            if (! $owner && ($user->hasPermission('hr.dashboard.view') || $user->isHrAdmin())) {
+            if (! $owner && ($user->hasPermission('hr.dashboard.view') || $user->isHrAdmin() || $user->isDeptManager())) {
                 $dashboardItems[] = [
                     'title' => 'HR Dashboard',
-                    'route' => 'admin.dashboard',
+                    'route' => 'admin.hr.dashboard',
                     'icon' => 'users',
-                    'active' => request()->routeIs('admin.dashboard') && request('view') === 'hr',
+                    'active' => request()->routeIs('admin.hr.dashboard'),
                 ];
             }
 
@@ -130,14 +130,22 @@ class NavigationService
                     'icon' => 'bot',
                     'active' => request()->routeIs('admin.dashboard'),
                 ];
+                if ($hasHr) {
+                    $dashboardItems[] = [
+                        'title' => 'HR Dashboard',
+                        'route' => 'admin.hr.dashboard',
+                        'icon' => 'users',
+                        'active' => request()->routeIs('admin.hr.dashboard'),
+                    ];
+                }
             } elseif ($owner && $hasHr && ! $hasAi) {
                 $dashboardItems[] = [
                     'title' => 'HR Dashboard',
-                    'route' => 'admin.dashboard',
+                    'route' => 'admin.hr.dashboard',
                     'icon' => 'users',
-                    'active' => request()->routeIs('admin.dashboard'),
+                    'active' => request()->routeIs('admin.hr.dashboard'),
                 ];
-            } elseif (! $owner && $user->hasPermission('dashboard.view')) {
+            } elseif (! $owner && ! $user->isHrAdmin() && ! $user->isDeptManager() && ! $user->isEmployee() && $user->hasPermission('dashboard.view')) {
                 $dashboardItems[] = [
                     'title' => 'Main Dashboard',
                     'route' => 'admin.dashboard',
@@ -165,7 +173,12 @@ class NavigationService
         $aiItems = [];
 
         // For owner, only show if they have an active AI/chatbot/support product (not ecommerce-only)
-        $canAccessAiKnowledge = ! $owner || ($organization?->hasActiveProductCategory('ai_support') || $organization?->hasActiveProductCategory('chatbot') || $organization?->hasActiveProductCategory('support_saas'));
+        // Dedicated HR roles never see Chatbot / Knowledge / Live Chat items
+        $isDedicatedHrRole = in_array($user->role_slug, ['hr_admin', 'dept_manager', 'hr_recruiter', 'recruitment_manager'], true);
+        $canAccessAiKnowledge = ! $isDedicatedHrRole && (
+            ! $owner
+            || ($organization?->hasActiveProductCategory('ai_support') || $organization?->hasActiveProductCategory('chatbot') || $organization?->hasActiveProductCategory('support_saas'))
+        );
 
         if ($canAccessAiKnowledge && $user->hasPermission('knowledge.sources.view')) {
             $aiItems[] = [
@@ -247,16 +260,77 @@ class NavigationService
             ];
         }
 
-        // 5. HR Operations
-        $hrItems = [];
+        // 5. Recruitment & AI Workflows (Dedicated Left-Nav Pages — No Tab Clutter)
         $canAccessHr = ! $owner || ($organization?->hasActiveProductCategory('hr') || $organization?->hasActiveProductCategory('aprilo-hr'));
+        $hasHrConsoleAccess = $canAccessHr && (
+            $user->hasPermission('hr.dashboard.view')
+            || $user->isHrAdmin()
+            || $user->isDeptManager()
+            || $user->hasPermission('hr.jobs.view')
+        );
+
+        if ($hasHrConsoleAccess) {
+            $menu[] = [
+                'header' => 'Recruitment & Workflows',
+                'items' => [
+                    [
+                        'title' => 'Hiring Requirements',
+                        'route' => 'admin.hr.requirements',
+                        'icon' => 'briefcase',
+                        'active' => request()->routeIs('admin.hr.requirements'),
+                    ],
+                    [
+                        'title' => 'Workflows & Pipelines',
+                        'route' => 'admin.hr.workflows',
+                        'icon' => 'git-branch',
+                        'active' => request()->routeIs('admin.hr.workflows'),
+                    ],
+                    [
+                        'title' => 'Candidate Pipeline',
+                        'route' => 'admin.hr.pipeline',
+                        'icon' => 'layers',
+                        'active' => request()->routeIs('admin.hr.pipeline'),
+                    ],
+                    [
+                        'title' => 'Interviews & Offers',
+                        'route' => 'admin.hr.interviews',
+                        'icon' => 'calendar',
+                        'active' => request()->routeIs('admin.hr.interviews'),
+                    ],
+                ],
+            ];
+        }
+
+        // 5a. People & HR Operations
+        $hrItems = [];
+
+        if ($hasHrConsoleAccess || ($canAccessHr && $user->hasPermission('employee.validate'))) {
+            $hrItems[] = [
+                'title' => 'Employees & Org',
+                'route' => 'admin.hr.employees',
+                'icon' => 'users',
+                'active' => request()->routeIs('admin.hr.employees') || request()->routeIs('admin.employees*'),
+            ];
+            $hrItems[] = [
+                'title' => 'Onboarding & eKYC',
+                'route' => 'admin.hr.onboarding',
+                'icon' => 'shield',
+                'active' => request()->routeIs('admin.hr.onboarding'),
+            ];
+            $hrItems[] = [
+                'title' => 'ID Cards',
+                'route' => 'admin.hr.documents',
+                'icon' => 'credit-card',
+                'active' => request()->routeIs('admin.hr.documents') || request()->routeIs('admin.idcards*'),
+            ];
+        }
 
         if ($canAccessHr && $user->hasPermission('employee.leaves.manage')) {
             $hrItems[] = [
                 'title' => 'Leave Requests',
-                'route' => 'admin.leaves',
+                'route' => 'admin.hr.approvals',
                 'icon' => 'calendar',
-                'active' => request()->routeIs('admin.leaves*'),
+                'active' => request()->routeIs('admin.hr.approvals') || request()->routeIs('admin.leaves*'),
             ];
         }
 
@@ -269,21 +343,12 @@ class NavigationService
             ];
         }
 
-        if ($canAccessHr && $user->hasPermission('employee.validate')) {
+        if ($canAccessHr && $user->hasPermission('hr.requests.manage')) {
             $hrItems[] = [
-                'title' => 'Validate Employee',
-                'route' => 'admin.employees',
-                'icon' => 'check-circle',
-                'active' => request()->routeIs('admin.employees*'),
-            ];
-        }
-
-        if ($canAccessHr && $user->hasPermission('employee.idcards.manage')) {
-            $hrItems[] = [
-                'title' => 'ID Cards',
-                'route' => 'admin.idcards',
-                'icon' => 'credit-card',
-                'active' => request()->routeIs('admin.idcards*'),
+                'title' => 'Special Requests',
+                'route' => 'admin.hr.requests',
+                'icon' => 'file-text',
+                'active' => request()->routeIs('admin.hr.requests*'),
             ];
         }
 
@@ -291,6 +356,72 @@ class NavigationService
             $menu[] = [
                 'header' => 'HR Operations',
                 'items' => $hrItems,
+            ];
+        }
+
+        // 5b. Admin & Workplace Operations + Analytics & HR Settings
+        if ($hasHrConsoleAccess) {
+            $menu[] = [
+                'header' => 'Admin & Workplace',
+                'items' => [
+                    [
+                        'title' => 'Asset Management',
+                        'route' => 'admin.hr.assets',
+                        'icon' => 'package',
+                        'active' => request()->routeIs('admin.hr.assets'),
+                    ],
+                    [
+                        'title' => 'Procurement & POs',
+                        'route' => 'admin.hr.procurement',
+                        'icon' => 'shopping-bag',
+                        'active' => request()->routeIs('admin.hr.procurement'),
+                    ],
+                    [
+                        'title' => 'Resource Intelligence',
+                        'route' => 'admin.hr.intelligence',
+                        'icon' => 'chart',
+                        'active' => request()->routeIs('admin.hr.intelligence'),
+                    ],
+                    [
+                        'title' => 'HR Mail Inbox',
+                        'route' => 'admin.hr.mail',
+                        'icon' => 'mail',
+                        'active' => request()->routeIs('admin.hr.mail'),
+                    ],
+                    [
+                        'title' => 'HR Settings & Roles',
+                        'route' => 'admin.hr.settings',
+                        'icon' => 'settings',
+                        'active' => request()->routeIs('admin.hr.settings'),
+                    ],
+                ],
+            ];
+        }
+
+        // 5b. Employee Self-Service (ESS)
+        if (! $user->isSuperAdmin() && $user->hasPermission('hr.ess.access') && ($user->isEmployee() || $user->isDeptManager())) {
+            $menu[] = [
+                'header' => 'Employee Self-Service',
+                'items' => [
+                    [
+                        'title' => 'My HR Portal',
+                        'route' => 'admin.ess.dashboard',
+                        'icon' => 'layout-dashboard',
+                        'active' => request()->routeIs('admin.ess.dashboard'),
+                    ],
+                    [
+                        'title' => 'My Leaves & WFH',
+                        'route' => 'admin.ess.leaves',
+                        'icon' => 'calendar',
+                        'active' => request()->routeIs('admin.ess.leaves*'),
+                    ],
+                    [
+                        'title' => 'My Special Requests',
+                        'route' => 'admin.ess.requests',
+                        'icon' => 'file-text',
+                        'active' => request()->routeIs('admin.ess.requests*'),
+                    ],
+                ],
             ];
         }
 

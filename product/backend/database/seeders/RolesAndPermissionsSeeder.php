@@ -49,8 +49,26 @@ class RolesAndPermissionsSeeder extends Seeder
             ['category' => 'support', 'slug' => 'support.forms.manage', 'name' => 'Manage Dynamic Ticket Forms', 'description' => 'Build, edit, and publish dynamic customer intake forms.'],
             ['category' => 'support', 'slug' => 'support.diagnostics.view', 'name' => 'Inspect Diagnostic Logs', 'description' => 'View diagnostic context, API manuals, and runbooks.'],
 
-            // Aprilo HR permissions
+            // Aprilo HR & Recruitment v2.0 permissions
             ['category' => 'hr', 'slug' => 'hr.dashboard.view', 'name' => 'View HR Dashboard', 'description' => 'Access HR analytics, employee usage charts, and handbook stats.'],
+            ['category' => 'hr', 'slug' => 'hr.departments.manage', 'name' => 'Manage Departments & Org', 'description' => 'Create and manage company departments and reporting structure.'],
+            ['category' => 'hr', 'slug' => 'hr.leave_policies.manage', 'name' => 'Manage Leave Policies', 'description' => 'Configure leave types, annual quotas, and employee leave balances.'],
+            ['category' => 'hr', 'slug' => 'hr.requests.manage', 'name' => 'Manage HR Special Requests', 'description' => 'Review and fulfill employee special requests (NOC, certificates, assets, claims, grievances).'],
+            ['category' => 'hr', 'slug' => 'hr.ess.access', 'name' => 'Employee Self-Service Portal', 'description' => 'Submit personal leave, WFH, and special HR requests and view digital ID card.'],
+            ['category' => 'hr', 'slug' => 'hr.jobs.view', 'name' => 'View Job Requisitions', 'description' => 'View job postings, requirements, and recruitment pipelines.'],
+            ['category' => 'hr', 'slug' => 'hr.jobs.create', 'name' => 'Create & Edit Jobs', 'description' => 'Create, edit, and submit job requisitions for approval.'],
+            ['category' => 'hr', 'slug' => 'hr.jobs.approve', 'name' => 'Approve & Publish Jobs', 'description' => 'Approve pending job requisitions and publish vacancies.'],
+            ['category' => 'hr', 'slug' => 'hr.candidates.view', 'name' => 'View Candidates', 'description' => 'Inspect candidate profiles within authorized organizations and clients.'],
+            ['category' => 'hr', 'slug' => 'hr.candidates.manage', 'name' => 'Manage Candidates', 'description' => 'Create, import, and update candidate records and applications.'],
+            ['category' => 'hr', 'slug' => 'hr.candidates.export', 'name' => 'Export Candidates', 'description' => 'Export authorized candidate and recruitment pipeline data.'],
+            ['category' => 'hr', 'slug' => 'hr.applications.manage', 'name' => 'Manage Recruitment Pipeline', 'description' => 'Move applications through pipeline stages and submit to clients.'],
+            ['category' => 'hr', 'slug' => 'hr.screening.review', 'name' => 'Review AI Screening', 'description' => 'Run AI candidate screening and record human review overrides.'],
+            ['category' => 'hr', 'slug' => 'hr.interviews.manage', 'name' => 'Manage Interviews', 'description' => 'Schedule interviews, assign interviewers, and record scorecards.'],
+            ['category' => 'hr', 'slug' => 'hr.offers.approve', 'name' => 'Approve Offers', 'description' => 'Authorize and release employment offers.'],
+            ['category' => 'hr', 'slug' => 'hr.clients.manage', 'name' => 'Manage Consultancy Clients', 'description' => 'Create client organizations, contacts, and recruiter assignments.'],
+            ['category' => 'hr', 'slug' => 'hr.reports.view', 'name' => 'View HR & Recruitment Reports', 'description' => 'Access recruitment funnel, turnaround, and consultancy analytics.'],
+            ['category' => 'hr', 'slug' => 'hr.documents.view', 'name' => 'View HR Documents', 'description' => 'View candidate and employee documents within scope.'],
+            ['category' => 'hr', 'slug' => 'hr.documents.manage', 'name' => 'Manage HR Documents', 'description' => 'Upload, verify, and issue official HR letters and templates.'],
             ['category' => 'hr', 'slug' => 'knowledge.sources.view', 'name' => 'View HR Knowledge Base', 'description' => 'View uploaded HR documents, handbooks, and policy summaries.'],
             ['category' => 'hr', 'slug' => 'knowledge.sources.manage', 'name' => 'Upload & Index Policy Sources', 'description' => 'Upload and index PDFs, DOCX, and handbooks for employee queries.'],
             ['category' => 'hr', 'slug' => 'employee.leaves.manage', 'name' => 'Manage Leave Requests', 'description' => 'Approve or reject employee leave applications.'],
@@ -112,7 +130,16 @@ class RolesAndPermissionsSeeder extends Seeder
             'aprilo-chatbot' => ['dashboard.view', 'widget.settings', 'widget.script', 'live_chat.view', 'plugins.connect', 'chatbot.channels.manage', 'chatbot.custom_automations', 'logs.view'],
             'aprilo-support' => ['dashboard.view', 'support.dashboard.view', 'support.tickets.view', 'support.tickets.manage', 'escalations.view', 'escalations.manage', 'support.sla.manage', 'support.settings.manage', 'support.forms.manage', 'support.diagnostics.view', 'knowledge.sources.view', 'logs.view'],
             'aprilo-sales' => ['dashboard.view', 'sales.dashboard.view', 'sales.leads.view', 'sales.campaigns.manage', 'sales.crm.view', 'sales.crm.manage', 'whatsapp.campaigns.manage', 'logs.view'],
-            'aprilo-hr' => ['dashboard.view', 'hr.dashboard.view', 'knowledge.sources.view', 'knowledge.sources.manage', 'employee.leaves.manage', 'employee.wfh.manage', 'employee.validate', 'employee.idcards.manage', 'employee.onboarding.manage', 'employee.private_queries.view', 'logs.view'],
+            'aprilo-hr' => [
+                'dashboard.view', 'hr.dashboard.view', 'hr.departments.manage', 'hr.leave_policies.manage',
+                'hr.requests.manage', 'hr.ess.access', 'hr.jobs.view', 'hr.jobs.create', 'hr.jobs.approve',
+                'hr.candidates.view', 'hr.candidates.manage', 'hr.candidates.export', 'hr.applications.manage',
+                'hr.screening.review', 'hr.interviews.manage', 'hr.offers.approve', 'hr.clients.manage',
+                'hr.reports.view', 'hr.documents.view', 'hr.documents.manage',
+                'knowledge.sources.view', 'knowledge.sources.manage', 'employee.leaves.manage',
+                'employee.wfh.manage', 'employee.validate', 'employee.idcards.manage',
+                'employee.onboarding.manage', 'employee.private_queries.view',
+            ],
             'aprilo-ecommerce' => ['dashboard.view', 'ecommerce.dashboard.view', 'ecommerce.platforms.connect', 'ecommerce.products.sync', 'ecommerce.orders.sync', 'ecommerce.autosync.manage', 'ecommerce.embeddings.refresh', 'ecommerce.licenses.manage', 'logs.view'],
             'aprilo-magento-suite' => ['dashboard.view', 'ecommerce.dashboard.view', 'ecommerce.products.sync', 'ecommerce.orders.sync', 'ecommerce.embeddings.refresh', 'ecommerce.licenses.manage'],
             'aprilo-shopify-app' => ['dashboard.view', 'ecommerce.dashboard.view', 'ecommerce.products.sync', 'ecommerce.orders.sync', 'ecommerce.licenses.manage'],
@@ -148,12 +175,76 @@ class RolesAndPermissionsSeeder extends Seeder
             ['slug' => 'hr_admin', 'organization_id' => null],
             [
                 'name' => 'HR Administrator',
-                'description' => 'Manages HR AI knowledge, employee onboarding, leaves, WFH, and digital ID cards.',
+                'description' => 'Manages HR operations: employees, departments, leaves, WFH, special requests, ID cards, and HR policies.',
                 'is_system' => true,
             ]
         );
-        $hrPerms = array_filter($permissionModels, fn ($p) => in_array($p->category, ['core', 'hr', 'chatbot'], true));
+        $hrPerms = array_filter(
+            $permissionModels,
+            fn ($p) => $p->category === 'hr' || in_array($p->slug, ['dashboard.view', 'users.manage'], true)
+        );
         $hrAdminRole->permissions()->sync(array_values(array_map(fn ($p) => $p->id, $hrPerms)));
+
+        $deptManagerRole = Role::updateOrCreate(
+            ['slug' => 'dept_manager', 'organization_id' => null],
+            [
+                'name' => 'Department Manager',
+                'description' => 'Reviews team leave, WFH, and special requests alongside personal employee self-service.',
+                'is_system' => true,
+            ]
+        );
+        $managerPermSlugs = ['hr.dashboard.view', 'hr.ess.access', 'employee.leaves.manage', 'employee.wfh.manage', 'hr.requests.manage', 'hr.jobs.view', 'hr.candidates.view', 'hr.interviews.manage'];
+        $deptManagerRole->permissions()->sync(
+            array_values(array_map(fn ($slug) => $permissionModels[$slug]->id, $managerPermSlugs))
+        );
+
+        // PRD v2.0 Recruitment & Multi-Client Consultancy Roles
+        $v2Roles = [
+            'hr_recruiter' => [
+                'name' => 'HR Recruiter',
+                'description' => 'Manages job openings, candidates, applications, screening review, and interview scheduling.',
+                'perms' => ['hr.dashboard.view', 'hr.jobs.view', 'hr.jobs.create', 'hr.candidates.view', 'hr.candidates.manage', 'hr.applications.manage', 'hr.screening.review', 'hr.interviews.manage', 'hr.documents.view'],
+            ],
+            'recruitment_manager' => [
+                'name' => 'Recruitment Manager',
+                'description' => 'Oversees recruitment teams, approves jobs and offers, and reviews funnel analytics.',
+                'perms' => ['hr.dashboard.view', 'hr.jobs.view', 'hr.jobs.create', 'hr.jobs.approve', 'hr.candidates.view', 'hr.candidates.manage', 'hr.candidates.export', 'hr.applications.manage', 'hr.screening.review', 'hr.interviews.manage', 'hr.offers.approve', 'hr.reports.view', 'hr.documents.view', 'hr.documents.manage'],
+            ],
+            'consultancy_admin' => [
+                'name' => 'Consultancy Administrator',
+                'description' => 'Manages multi-client consultancy workspace, client orgs, recruiter assignments, and analytics.',
+                'perms' => ['hr.dashboard.view', 'hr.clients.manage', 'hr.jobs.view', 'hr.jobs.create', 'hr.jobs.approve', 'hr.candidates.view', 'hr.candidates.manage', 'hr.candidates.export', 'hr.applications.manage', 'hr.screening.review', 'hr.interviews.manage', 'hr.offers.approve', 'hr.reports.view', 'hr.documents.view', 'hr.documents.manage'],
+            ],
+            'consultancy_recruiter' => [
+                'name' => 'Consultancy Recruiter',
+                'description' => 'Works strictly on assigned client organizations and vacancies.',
+                'perms' => ['hr.dashboard.view', 'hr.jobs.view', 'hr.candidates.view', 'hr.candidates.manage', 'hr.applications.manage', 'hr.screening.review', 'hr.interviews.manage', 'hr.documents.view'],
+            ],
+            'client_admin' => [
+                'name' => 'Client Administrator',
+                'description' => 'Client-side recruitment oversight: approves JDs, reviews submitted candidates, and approves offers.',
+                'perms' => ['hr.jobs.view', 'hr.jobs.approve', 'hr.candidates.view', 'hr.interviews.manage', 'hr.offers.approve', 'hr.reports.view'],
+            ],
+            'client_hiring_manager' => [
+                'name' => 'Client Hiring Manager',
+                'description' => 'Reviews submitted candidates and records interview feedback for assigned jobs.',
+                'perms' => ['hr.jobs.view', 'hr.candidates.view', 'hr.interviews.manage'],
+            ],
+        ];
+
+        foreach ($v2Roles as $slug => $cfg) {
+            $role = Role::updateOrCreate(
+                ['slug' => $slug, 'organization_id' => null],
+                [
+                    'name' => $cfg['name'],
+                    'description' => $cfg['description'],
+                    'is_system' => true,
+                ]
+            );
+            $role->permissions()->sync(
+                array_values(array_map(fn ($pSlug) => $permissionModels[$pSlug]->id, $cfg['perms']))
+            );
+        }
 
         $ecommerceAdminRole = Role::updateOrCreate(
             ['slug' => 'ecommerce_admin', 'organization_id' => null],
@@ -203,10 +294,11 @@ class RolesAndPermissionsSeeder extends Seeder
             ['slug' => 'employee', 'organization_id' => null],
             [
                 'name' => 'Employee / Staff',
-                'description' => 'Standard user with employee self-service and chat assistance.',
+                'description' => 'Standard user with employee self-service (leaves, WFH, special requests, digital ID card).',
                 'is_system' => true,
             ]
         );
+        $employeeRole->permissions()->sync([$permissionModels['hr.ess.access']->id]);
 
         // 4. Seed Demo Organizations & Users
         $demoOrg = Organization::firstOrCreate(
@@ -337,10 +429,10 @@ class RolesAndPermissionsSeeder extends Seeder
 
         EcommerceLicense::firstOrCreate(
             [
-                'organization_id' => $ecomOrg->id,
                 'license_key' => 'APR-MAG-89X72-KL901-77PQA',
             ],
             [
+                'organization_id' => $ecomOrg->id,
                 'connection_id' => $magentoConnection->id,
                 'platform' => 'magento',
                 'domain' => 'magento.stylecraft.example.com',

@@ -1,176 +1,230 @@
 @extends('admin.layout')
 
-@section('title', 'Employee Directory & Validation - Aprilo AI')
+@section('title', 'Employees & Organization - Aprilo HR')
 
 @section('content')
     <div class="header">
         <div>
             <div class="eyebrow">HR Operations</div>
-            <h1>Employee Directory & ID Validation</h1>
-            <p class="help">Validate active employee ID cards and view user registry details.</p>
+            <h1>Employees, Departments &amp; ID Validation</h1>
+            <p class="help">Manage employee master records, organizational departments, reporting managers, and badge identity validation.</p>
         </div>
     </div>
 
-    <!-- Employee ID Validation Tool -->
-    <div class="card" style="margin-bottom: 24px;">
-        <h3 style="margin-bottom: 12px; font-size: 16px;">Employee ID Card Validation</h3>
-        <p class="help" style="margin-top: 0; margin-bottom: 16px;">Scan or type an employee ID below to check its validity and active status.</p>
-        
-        <form method="POST" action="{{ route('admin.employees.validate') }}" style="margin: 0; padding: 0; max-width: 480px; border: 0; box-shadow: none; display: flex; gap: 8px; align-items: flex-end;">
-            @csrf
-            <div style="flex: 1;">
-                <label class="field" style="font-size: 11px;">
-                    Employee ID
-                    <input name="employee_id" type="text" placeholder="e.g. EMP-2026-987" value="{{ $searchedEmployee }}" required style="padding: 10px;">
-                </label>
-            </div>
-            <button type="submit" style="margin: 0; width: auto; height: 38px; padding: 0 20px;">Validate ID</button>
-        </form>
+    <!-- Top Action Grid: Add Employee + Departments & ID Validation -->
+    <div style="display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 20px; margin-bottom: 24px; align-items: start;">
+        <!-- Add New Employee -->
+        <div class="card">
+            <h3 style="margin: 0 0 12px; font-size: 15px;">Add Employee to Directory</h3>
+            <form method="POST" action="{{ route('admin.employees.store') }}" style="margin: 0; padding: 0; border: 0; box-shadow: none; display: grid; gap: 12px;">
+                @csrf
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                    <label class="field">
+                        Full Name
+                        <input name="name" type="text" placeholder="e.g. Priya Sharma" required>
+                    </label>
+                    <label class="field">
+                        Employee ID
+                        <input name="employee_id" type="text" placeholder="e.g. EMP-2026-104" required>
+                    </label>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                    <label class="field">
+                        Work Email
+                        <input name="email" type="email" placeholder="priya@company.com" required>
+                    </label>
+                    <label class="field">
+                        Temporary Password
+                        <input name="password" type="password" placeholder="Min 6 characters" required>
+                    </label>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+                    <label class="field">
+                        Role
+                        <select name="role" required>
+                            <option value="employee">Employee / Staff</option>
+                            <option value="dept_manager">Department Manager</option>
+                            <option value="hr_admin">HR Administrator</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        Department
+                        <select name="department_id">
+                            <option value="">-- Unassigned --</option>
+                            @foreach ($departments ?? [] as $dept)
+                                <option value="{{ $dept->id }}">{{ $dept->name }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <label class="field">
+                        Reporting Manager
+                        <select name="manager_id">
+                            <option value="">-- None --</option>
+                            @foreach ($employees as $mgr)
+                                <option value="{{ $mgr->id }}">{{ $mgr->name }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+                    <label class="field">
+                        Designation
+                        <input name="designation" type="text" placeholder="e.g. Software Engineer">
+                    </label>
+                    <label class="field">
+                        Employment Type
+                        <select name="employment_type">
+                            <option value="full_time">Full-Time</option>
+                            <option value="part_time">Part-Time</option>
+                            <option value="contract">Contract</option>
+                            <option value="intern">Intern</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        Work Mode
+                        <select name="work_mode">
+                            <option value="onsite">On-site</option>
+                            <option value="hybrid">Hybrid</option>
+                            <option value="remote">Remote</option>
+                        </select>
+                    </label>
+                </div>
+                <button type="submit" style="margin: 0; background: var(--aprilo-green-deep); color: #fff; width: auto; justify-self: start; padding: 10px 20px;">
+                    + Add Employee
+                </button>
+            </form>
+        </div>
 
-        @if ($searchedEmployee)
-            <div style="margin-top: 20px; border-radius: 8px; border: 1px solid var(--line); overflow: hidden; background: #faf9f6;">
-                @if ($validatedEmployee)
-                    <!-- Valid Employee Details Card -->
-                    <div style="background: #e6f7ed; color: #1f7a3f; font-weight: 700; font-size: 14px; padding: 12px 16px; border-bottom: 1px solid #ccefd8; display: flex; align-items: center; gap: 8px;">
-                        <span>🟢 VALID EMPLOYEE IDENTITY - ACTIVE</span>
-                    </div>
-                    <div style="padding: 20px; display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: center;">
-                        <!-- Placeholder Employee ID Badge Photo -->
-                        <div style="width: 80px; height: 80px; border-radius: 50%; background: #ece8df; border: 2px solid #fff; box-shadow: 0 4px 10px rgba(0,0,0,0.06); display: flex; align-items: center; justify-content: center; font-size: 32px;">
-                            👤
-                        </div>
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 13px;">
-                            <div>
-                                <span style="color: var(--muted); font-size: 11px; display: block; font-weight: 600; text-transform: uppercase;">Full Name</span>
-                                <strong>{{ $validatedEmployee->name }}</strong>
-                            </div>
-                            <div>
-                                <span style="color: var(--muted); font-size: 11px; display: block; font-weight: 600; text-transform: uppercase;">Employee ID</span>
-                                <strong>{{ $validatedEmployee->employee_id }}</strong>
-                            </div>
-                            <div>
-                                <span style="color: var(--muted); font-size: 11px; display: block; font-weight: 600; text-transform: uppercase;">Email Address</span>
-                                <span>{{ $validatedEmployee->email }}</span>
-                            </div>
-                            <div>
-                                <span style="color: var(--muted); font-size: 11px; display: block; font-weight: 600; text-transform: uppercase;">ID Card Status</span>
-                                @if ($validatedEmployee->idCard)
-                                    @if ($validatedEmployee->idCard->status === 'active')
-                                        <span class="pill" style="background: #e6f7ed; color: #1f7a3f; font-size: 10px; padding: 2px 6px;">{{ $validatedEmployee->idCard->card_number }} (Active)</span>
-                                    @else
-                                        <span class="pill" style="background: #fdf2f2; color: #b82c2c; font-size: 10px; padding: 2px 6px;">{{ $validatedEmployee->idCard->card_number }} (Suspended)</span>
-                                    @endif
-                                @else
-                                    <span style="color: #b27300; font-weight: 600;">No ID Card Issued</span>
-                                @endif
-                            </div>
-                        </div>
-                    </div>
+        <!-- Right Column: Departments + ID Validation -->
+        <div style="display: grid; gap: 20px;">
+            <!-- Departments -->
+            <div class="card">
+                <h3 style="margin: 0 0 10px; font-size: 15px;">Departments</h3>
+                <form method="POST" action="{{ route('admin.hr.departments.store') }}" style="margin: 0 0 14px; padding: 0; border: 0; box-shadow: none; display: flex; gap: 8px;">
+                    @csrf
+                    <input name="name" type="text" placeholder="Department name (e.g. Engineering)" required style="flex: 1; padding: 8px 10px;">
+                    <input name="code" type="text" placeholder="Code" style="width: 78px; padding: 8px 10px;">
+                    <button type="submit" style="margin: 0; width: auto; padding: 0 14px; background: var(--aprilo-green-deep); color: #fff;">Add</button>
+                </form>
+
+                @if (($departments ?? collect())->isEmpty())
+                    <p style="font-size: 12.5px; color: var(--muted); margin: 0;">No departments added yet.</p>
                 @else
-                    <!-- Invalid ID Card Alert -->
-                    <div style="background: #fdf2f2; color: #b82c2c; font-weight: 700; font-size: 14px; padding: 12px 16px; border-bottom: 1px solid #fbdad9;">
-                        ❌ INVALID EMPLOYEE ID - RECORD NOT FOUND
-                    </div>
-                    <div style="padding: 16px 20px; font-size: 13px; color: var(--muted);">
-                        No registered users match the ID <strong>"{{ $searchedEmployee }}"</strong> in the organization.
+                    <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                        @foreach ($departments as $dept)
+                            <div style="display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 999px; background: #f8fafc; border: 1px solid var(--line); font-size: 12px;">
+                                <strong>{{ $dept->name }}</strong>
+                                <span style="color: var(--muted);">({{ $dept->profiles_count }})</span>
+                                <form method="POST" action="{{ route('admin.hr.departments.destroy', $dept->id) }}" style="margin: 0; padding: 0; border: 0; box-shadow: none; display: inline;">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" title="Delete department" style="background: none; color: #b91c1c; padding: 0; margin: 0; width: auto; font-size: 12px; cursor: pointer;">×</button>
+                                </form>
+                            </div>
+                        @endforeach
                     </div>
                 @endif
             </div>
-        @endif
+
+            <!-- Employee ID Validation -->
+            <div class="card">
+                <h3 style="margin: 0 0 8px; font-size: 15px;">Employee ID Card Validation</h3>
+                <form method="POST" action="{{ route('admin.employees.validate') }}" style="margin: 0; padding: 0; border: 0; box-shadow: none; display: flex; gap: 8px;">
+                    @csrf
+                    <input name="employee_id" type="text" placeholder="e.g. EMP-2026-987" value="{{ $searchedEmployee }}" required style="flex: 1; padding: 8px 10px;">
+                    <button type="submit" style="margin: 0; width: auto; padding: 0 16px;">Validate</button>
+                </form>
+
+                @if ($searchedEmployee)
+                    <div style="margin-top: 14px; border-radius: 8px; border: 1px solid var(--line); overflow: hidden; background: #faf9f6;">
+                        @if ($validatedEmployee)
+                            <div style="background: #e6f7ed; color: #1f7a3f; font-weight: 700; font-size: 12.5px; padding: 8px 12px;">
+                                VALID EMPLOYEE IDENTITY — ACTIVE
+                            </div>
+                            <div style="padding: 12px; font-size: 12.5px; display: grid; gap: 4px;">
+                                <div><strong>{{ $validatedEmployee->name }}</strong> (<code>{{ $validatedEmployee->employee_id }}</code>)</div>
+                                <div style="color: var(--muted);">{{ $validatedEmployee->email }}</div>
+                                <div>
+                                    ID Card:
+                                    @if ($validatedEmployee->idCard)
+                                        <strong>{{ $validatedEmployee->idCard->card_number }}</strong> ({{ ucfirst($validatedEmployee->idCard->status) }})
+                                    @else
+                                        <span style="color: #b27300;">Not Issued</span>
+                                    @endif
+                                </div>
+                            </div>
+                        @else
+                            <div style="background: #fdf2f2; color: #b82c2c; font-weight: 700; font-size: 12.5px; padding: 8px 12px;">
+                                INVALID EMPLOYEE ID — NOT FOUND
+                            </div>
+                        @endif
+                    </div>
+                @endif
+            </div>
+        </div>
     </div>
 
-    <!-- Employee List Directory -->
+    <!-- Employee Directory Table -->
     <div class="card" style="padding: 0; overflow: hidden;">
-        <div style="padding: 18px 20px; border-bottom: 1px solid var(--line);">
-            <h3 style="font-size: 16px; margin: 0;">Employee Directory</h3>
+        <div style="padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center;">
+            <h3 style="font-size: 15px; margin: 0;">Employee Directory ({{ $employees->count() }})</h3>
         </div>
         <table>
             <thead>
                 <tr>
-                    <th>Name</th>
-                    <th>Email</th>
+                    <th>Employee</th>
                     <th>Employee ID</th>
+                    <th>Department &amp; Designation</th>
                     <th>Role</th>
-                    <th>Teams User ID</th>
-                    <th>Escalation Priority</th>
-                    <th>Escalation Routing</th>
-                    <th>Actions</th>
+                    <th>Work Mode / Status</th>
+                    <th>Update Profile</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach ($employees as $employee)
                     <tr>
-                        <td><strong>{{ $employee->name }}</strong></td>
-                        <td>{{ $employee->email }}</td>
+                        <td>
+                            <strong>{{ $employee->name }}</strong>
+                            <div style="font-size: 11px; color: var(--muted);">{{ $employee->email }}</div>
+                        </td>
                         <td><code>{{ $employee->employee_id ?: 'N/A' }}</code></td>
-                        <td>
-                            <span class="pill" style="text-transform: capitalize;">{{ str_replace('_', ' ', $employee->role) }}</span>
-                        </td>
-                        <td>
-                            @if ($employee->teams_user_id)
-                                <code style="font-size: 11px;">{{ substr($employee->teams_user_id, 0, 12) }}...</code>
-                            @else
-                                <span style="color: var(--muted); font-style: italic; font-size: 12px;">Not Configured</span>
-                            @endif
-                        </td>
-                        <td>
-                            @if (in_array($employee->role, ['hr_admin', 'owner']))
-                                <span style="font-weight: 600;">Priority {{ $employee->escalation_priority ?? 99 }}</span>
-                            @else
-                                <span style="color: var(--muted); font-style: italic; font-size: 12px;">N/A (Employee)</span>
-                            @endif
-                        </td>
-                        <td>
-                            @if (in_array($employee->role, ['hr_admin', 'owner']))
-                                @if ($employee->escalation_routing_active)
-                                    <span class="pill" style="background: #e6f7ed; color: #1f7a3f; font-size: 11px;">Active</span>
-                                @else
-                                    <span class="pill" style="background: #fdf2f2; color: #b82c2c; font-size: 11px;">Paused</span>
+                        <td style="font-size: 12.5px;">
+                            <div><strong>{{ $employee->hrProfile?->department?->name ?? 'Unassigned' }}</strong></div>
+                            <div style="font-size: 11px; color: var(--muted);">
+                                {{ $employee->hrProfile?->designation ?: 'No title' }}
+                                @if ($employee->hrProfile?->manager)
+                                    · Mgr: {{ $employee->hrProfile->manager->name }}
                                 @endif
-                            @else
-                                <span style="color: var(--muted); font-style: italic; font-size: 12px;">N/A</span>
-                            @endif
+                            </div>
                         </td>
                         <td>
-                            <button type="button" onclick="toggleEdit('{{ $employee->id }}')" style="width: auto; margin: 0; padding: 4px 10px; font-size: 11px; height: 26px; border: 1px solid var(--line); background: transparent; color: var(--ink); border-radius: 4px;">Edit Teams</button>
+                            <span class="pill" style="text-transform: capitalize; font-size: 11px;">{{ str_replace('_', ' ', $employee->role_slug) }}</span>
                         </td>
-                    </tr>
-                    <!-- Inline Edit Form Row -->
-                    <tr id="edit-row-{{ $employee->id }}" style="display: none; background: #faf8f5;">
-                        <td colspan="8" style="padding: 12px; border-bottom: 1px solid var(--line);">
-                            <form method="POST" action="{{ route('admin.employees.update', $employee->id) }}" style="margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 6px; display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; background: #fff;">
+                        <td style="font-size: 12px;">
+                            <span class="pill" style="background: #f1f5f9; color: var(--ink); font-size: 10.5px; text-transform: capitalize;">
+                                {{ $employee->hrProfile?->work_mode ?? 'onsite' }}
+                            </span>
+                            <span class="pill" style="background: #e6f7ed; color: #1f7a3f; font-size: 10.5px; text-transform: capitalize;">
+                                {{ str_replace('_', ' ', $employee->hrProfile?->employment_status ?? 'active') }}
+                            </span>
+                        </td>
+                        <td>
+                            <form method="POST" action="{{ route('admin.employees.update', $employee->id) }}" style="margin: 0; padding: 0; border: 0; box-shadow: none; display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
                                 @csrf
                                 @method('PATCH')
-                                
-                                <div style="flex: 1; min-width: 200px;">
-                                    <label class="field" style="font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase;">
-                                        Teams User ID (Entra ID Object ID)
-                                        <input name="teams_user_id" type="text" value="{{ $employee->teams_user_id }}" placeholder="e.g. 5b2e8a1c-..." style="padding: 6px 10px; margin-top: 4px;">
-                                    </label>
-                                </div>
-                                
-                                @if (in_array($employee->role, ['hr_admin', 'owner']))
-                                    <div style="width: 120px;">
-                                        <label class="field" style="font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase;">
-                                            Escalation Priority
-                                            <input name="escalation_priority" type="number" min="1" max="100" value="{{ $employee->escalation_priority ?? 99 }}" style="padding: 6px 10px; margin-top: 4px;">
-                                        </label>
-                                    </div>
-                                    
-                                    <div style="display: flex; align-items: center; height: 38px; gap: 8px;">
-                                        <label style="font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                                            <input type="checkbox" name="escalation_routing_active" value="1" @checked($employee->escalation_routing_active) style="margin: 0;">
-                                            Routing Active
-                                        </label>
-                                    </div>
-                                @else
-                                    <input type="hidden" name="escalation_priority" value="99">
-                                @endif
-                                
-                                <div style="display: flex; gap: 8px; margin-left: auto;">
-                                    <button type="submit" style="width: auto; margin: 0; padding: 0 16px; height: 32px; font-size: 12px; background: var(--green); border: 0; color: #fff; border-radius: 4px; font-weight: 700; cursor: pointer;">Save</button>
-                                    <button type="button" onclick="toggleEdit('{{ $employee->id }}')" style="width: auto; margin: 0; padding: 0 16px; height: 32px; font-size: 12px; background: transparent; border: 1px solid var(--line); color: var(--ink); border-radius: 4px; cursor: pointer;">Cancel</button>
-                                </div>
+                                <select name="department_id" style="font-size: 11.5px; padding: 4px 6px; width: 120px;">
+                                    <option value="">Dept...</option>
+                                    @foreach ($departments ?? [] as $dept)
+                                        <option value="{{ $dept->id }}" @selected($employee->hrProfile?->department_id === $dept->id)>{{ $dept->name }}</option>
+                                    @endforeach
+                                </select>
+                                <input type="text" name="designation" value="{{ $employee->hrProfile?->designation }}" placeholder="Title" style="font-size: 11.5px; padding: 4px 6px; width: 110px;">
+                                <select name="employment_status" style="font-size: 11.5px; padding: 4px 6px; width: 100px;">
+                                    @foreach (['active', 'probation', 'notice_period', 'exited', 'suspended'] as $st)
+                                        <option value="{{ $st }}" @selected(($employee->hrProfile?->employment_status ?? 'active') === $st)>{{ ucfirst(str_replace('_', ' ', $st)) }}</option>
+                                    @endforeach
+                                </select>
+                                <button type="submit" style="font-size: 11px; padding: 5px 10px; margin: 0; width: auto; background: var(--aprilo-green-deep); color: #fff;">Save</button>
                             </form>
                         </td>
                     </tr>
@@ -178,16 +232,4 @@
             </tbody>
         </table>
     </div>
-
-    <script>
-        function toggleEdit(id) {
-            const row = document.getElementById('edit-row-' + id);
-            if (row.style.display === 'none') {
-                row.style.display = 'table-row';
-            } else {
-                row.style.display = 'none';
-            }
-        }
-    </script>
-
 @endsection

@@ -3,6 +3,9 @@
 use App\Http\Controllers\Admin\AdminAuthController;
 use App\Http\Controllers\Admin\AdminConsoleController;
 use App\Http\Controllers\Admin\EcommerceAdminController;
+use App\Http\Controllers\Admin\EmployeeSelfServiceController;
+use App\Http\Controllers\Admin\HrAdminController;
+use App\Http\Controllers\Admin\HrWorkspaceApiController;
 use App\Http\Controllers\Admin\RoleManagementController;
 use App\Http\Controllers\Admin\SuperAdminController;
 use App\Http\Controllers\Admin\WhatsAppCampaignController;
@@ -172,17 +175,177 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
             Route::get('/forms/{form}/preview', [SupportAdminController::class, 'previewForm'])->name('forms.preview');
         });
         
-        // HR Operations
-        Route::get('/leaves', [AdminConsoleController::class, 'leaves'])->name('leaves');
-        Route::patch('/leaves/{leave}', [AdminConsoleController::class, 'updateLeave'])->name('leaves.update');
-        Route::get('/wfh', [AdminConsoleController::class, 'wfh'])->name('wfh');
-        Route::patch('/wfh/{wfh}', [AdminConsoleController::class, 'updateWfh'])->name('wfh.update');
-        Route::get('/employees', [AdminConsoleController::class, 'employees'])->name('employees');
-        Route::post('/employees/validate', [AdminConsoleController::class, 'validateEmployee'])->name('employees.validate');
-        Route::patch('/employees/{user}', [AdminConsoleController::class, 'updateEmployee'])->name('employees.update');
-        Route::get('/idcards', [AdminConsoleController::class, 'idcards'])->name('idcards');
-        Route::post('/idcards', [AdminConsoleController::class, 'storeIdCard'])->name('idcards.store');
-        Route::patch('/idcards/{idcard}', [AdminConsoleController::class, 'updateIdCard'])->name('idcards.update');
+        // HR Operations (Dedicated HR Console with Left Sidebar Navigation & Granular RBAC)
+        Route::prefix('hr')->name('hr.')->group(function (): void {
+            $hrViewMiddleware = 'permission:hr.dashboard.view,employee.leaves.manage,employee.wfh.manage,employee.validate,hr.requests.manage';
+
+            Route::get('/', [HrAdminController::class, 'dashboard'])->middleware($hrViewMiddleware)->name('dashboard');
+            Route::get('/requirements', [HrAdminController::class, 'dashboard'])->defaults('section', 'requirements')->middleware($hrViewMiddleware)->name('requirements');
+            Route::get('/workflows', [HrAdminController::class, 'dashboard'])->defaults('section', 'workflows')->middleware($hrViewMiddleware)->name('workflows');
+            Route::get('/pipeline', [HrAdminController::class, 'dashboard'])->defaults('section', 'hiring')->middleware($hrViewMiddleware)->name('pipeline');
+            Route::get('/interviews', [HrAdminController::class, 'dashboard'])->defaults('section', 'interviews')->middleware($hrViewMiddleware)->name('interviews');
+            Route::get('/employees-directory', [HrAdminController::class, 'dashboard'])->defaults('section', 'employees')->middleware($hrViewMiddleware)->name('employees');
+            Route::get('/onboarding', [HrAdminController::class, 'dashboard'])->defaults('section', 'onboarding')->middleware($hrViewMiddleware)->name('onboarding');
+            Route::get('/documents', [HrAdminController::class, 'dashboard'])->defaults('section', 'studio')->middleware($hrViewMiddleware)->name('documents');
+            Route::get('/approvals', [HrAdminController::class, 'dashboard'])->defaults('section', 'approvals')->middleware($hrViewMiddleware)->name('approvals');
+            Route::get('/assets', [HrAdminController::class, 'dashboard'])->defaults('section', 'assets')->middleware($hrViewMiddleware)->name('assets');
+            Route::get('/procurement', [HrAdminController::class, 'dashboard'])->defaults('section', 'procurement')->middleware($hrViewMiddleware)->name('procurement');
+            Route::get('/intelligence', [HrAdminController::class, 'dashboard'])->defaults('section', 'intelligence')->middleware($hrViewMiddleware)->name('intelligence');
+            Route::get('/mail', [HrAdminController::class, 'dashboard'])->defaults('section', 'mail')->middleware($hrViewMiddleware)->name('mail');
+            Route::get('/settings', [HrAdminController::class, 'dashboard'])->defaults('section', 'settings')->middleware($hrViewMiddleware)->name('settings');
+
+            Route::post('/departments', [HrAdminController::class, 'storeDepartment'])
+                ->middleware('permission:hr.departments.manage,employee.validate')
+                ->name('departments.store');
+            Route::delete('/departments/{department}', [HrAdminController::class, 'deleteDepartment'])
+                ->middleware('permission:hr.departments.manage,employee.validate')
+                ->name('departments.destroy');
+
+            Route::post('/leave-types', [HrAdminController::class, 'storeLeaveType'])
+                ->middleware('permission:hr.leave_policies.manage,employee.leaves.manage')
+                ->name('leave-types.store');
+
+            Route::get('/requests', [HrAdminController::class, 'specialRequests'])
+                ->middleware('permission:hr.requests.manage')
+                ->name('requests');
+            Route::patch('/requests/{specialRequest}', [HrAdminController::class, 'updateSpecialRequest'])
+                ->middleware('permission:hr.requests.manage')
+                ->name('requests.update');
+
+            // Vue 3 HR Operations Workspace JSON APIs
+            Route::prefix('api')->name('api.')->middleware('permission:hr.dashboard.view,employee.leaves.manage,employee.wfh.manage,employee.validate,hr.requests.manage')->group(function (): void {
+                Route::get('/bootstrap', [HrWorkspaceApiController::class, 'bootstrap'])->name('bootstrap');
+                Route::patch('/leaves/{leave}', [HrWorkspaceApiController::class, 'updateLeave'])->name('leaves.update');
+                Route::patch('/wfh/{wfh}', [HrWorkspaceApiController::class, 'updateWfh'])->name('wfh.update');
+                Route::patch('/requests/{specialRequest}', [HrWorkspaceApiController::class, 'updateSpecialRequest'])->name('requests.update');
+                Route::post('/employees', [HrWorkspaceApiController::class, 'storeEmployee'])->name('employees.store');
+                Route::post('/checklists', [HrWorkspaceApiController::class, 'storeChecklist'])->name('checklists.store');
+                Route::patch('/checklist-items/{item}', [HrWorkspaceApiController::class, 'toggleChecklistItem'])->name('checklist-items.toggle');
+                Route::post('/resignations', [HrWorkspaceApiController::class, 'storeResignation'])->name('resignations.store');
+                Route::patch('/resignations/{resignation}', [HrWorkspaceApiController::class, 'updateResignation'])->name('resignations.update');
+                Route::post('/documents/issue', [HrWorkspaceApiController::class, 'issueDocument'])->name('documents.issue');
+                Route::get('/documents/{document}/print', [HrWorkspaceApiController::class, 'printDocument'])->name('documents.print');
+                Route::post('/jobs', [HrWorkspaceApiController::class, 'storeJob'])->name('jobs.store');
+                Route::post('/generate-jd', [HrWorkspaceApiController::class, 'generateJd'])->name('generate-jd');
+                Route::post('/ai-assistant', [HrWorkspaceApiController::class, 'aiAssistant'])->name('ai-assistant');
+                Route::post('/portals/sync', [HrWorkspaceApiController::class, 'syncPortalCandidates'])->name('portals.sync');
+                Route::post('/candidates', [HrWorkspaceApiController::class, 'storeCandidate'])->name('candidates.store');
+                Route::post('/candidates/evaluate-intake', [HrWorkspaceApiController::class, 'evaluateIntake'])->name('candidates.evaluate-intake');
+                Route::patch('/candidates/{candidate}', [HrWorkspaceApiController::class, 'updateCandidate'])->name('candidates.update');
+                Route::post('/candidates/{candidate}/hire', [HrWorkspaceApiController::class, 'hireCandidate'])->name('candidates.hire');
+                Route::patch('/applications/{application}/stage', [HrWorkspaceApiController::class, 'updateApplicationStage'])->name('applications.stage');
+                Route::post('/interviews', [HrWorkspaceApiController::class, 'scheduleInterview'])->name('interviews.store');
+                Route::post('/interviews/{interview}/feedback', [HrWorkspaceApiController::class, 'submitInterviewFeedback'])->name('interviews.feedback');
+                Route::post('/offers', [HrWorkspaceApiController::class, 'createOffer'])->name('offers.store');
+                Route::post('/offers/{offer}/approve-send', [HrWorkspaceApiController::class, 'approveAndSendOffer'])->name('offers.approve-send');
+                Route::get('/offers/{offer}/print', [HrWorkspaceApiController::class, 'printOffer'])->name('offers.print');
+                Route::post('/onboarding/{checklist}/kyc', [HrWorkspaceApiController::class, 'submitOnboardingKyc'])->name('onboarding.kyc');
+                Route::post('/verifications/{verification}/review', [HrWorkspaceApiController::class, 'reviewOnboardingKyc'])->name('verifications.review');
+                Route::get('/onboarding-pipelines', [\App\Http\Controllers\Api\V1\Hr\OnboardingPipelineController::class, 'index'])->name('onboarding-pipelines.index');
+                Route::get('/onboarding-pipelines/{checklist}', [\App\Http\Controllers\Api\V1\Hr\OnboardingPipelineController::class, 'pipeline'])->name('onboarding-pipelines.show');
+                Route::post('/onboarding/{checklist}/agreement-link', [\App\Http\Controllers\Api\V1\Hr\OnboardingAgreementController::class, 'generateLink'])->name('onboarding.agreement-link');
+
+                // HR v3.0 Vertical Slice 1 (Session-authenticated Console Routes)
+                Route::post('/requirements/analyze', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'analyze'])->name('requirements.analyze');
+                Route::get('/requirements', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'index'])->name('requirements.index');
+                Route::post('/requirements', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'store'])->name('requirements.store');
+                Route::get('/requirements/{requirement}', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'show'])->name('requirements.show');
+                Route::put('/requirements/{requirement}/skills', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'updateSkills'])->name('requirements.skills');
+                Route::post('/requirements/{requirement}/clarify', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'clarify'])->name('requirements.clarify');
+                Route::post('/requirements/{requirement}/approve', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'approve'])->name('requirements.approve');
+                Route::post('/requirements/{requirement}/source', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'source'])->name('requirements.source');
+                Route::get('/requirements/{requirement}/workflow', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'workflow'])->name('requirements.workflow');
+                Route::post('/requirements/{requirement}/selections', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'selectCandidate'])->name('requirements.selections');
+                Route::get('/sources', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'index'])->name('sources.index');
+                Route::post('/sources/{sourceConnection}/test', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'test'])->name('sources.test');
+
+                // Workflow Studio & Big-Data Employee Directory APIs
+                Route::get('/workflows-studio', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'index'])->name('workflows-studio.index');
+                Route::post('/workflows-studio', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'store'])->name('workflows-studio.store');
+                Route::put('/workflows-studio/{workflow}', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'update'])->name('workflows-studio.update');
+                Route::get('/employees-directory', [\App\Http\Controllers\Api\V1\Hr\EmployeeDirectoryController::class, 'index'])->name('employees-directory.index');
+
+                // HR Settings, Branding, Roles & Demo Expiry Overlay APIs
+                Route::get('/settings', [\App\Http\Controllers\Api\V1\Hr\HrSettingsController::class, 'show'])->name('settings.show');
+                Route::post('/settings/branding', [\App\Http\Controllers\Api\V1\Hr\HrSettingsController::class, 'updateBranding'])->name('settings.branding');
+                Route::post('/settings/roles', [\App\Http\Controllers\Api\V1\Hr\HrSettingsController::class, 'storeRole'])->name('settings.roles.store');
+                Route::post('/settings/activation-request', [\App\Http\Controllers\Api\V1\Hr\HrSettingsController::class, 'requestActivation'])->name('settings.activation-request');
+
+                // Admin & Workplace Operations: Assets & Immutable Ledger
+                Route::get('/assets', [\App\Http\Controllers\Api\V1\Hr\AssetManagementController::class, 'index'])->name('assets.index');
+                Route::post('/assets', [\App\Http\Controllers\Api\V1\Hr\AssetManagementController::class, 'store'])->name('assets.store');
+                Route::get('/assets/{asset}', [\App\Http\Controllers\Api\V1\Hr\AssetManagementController::class, 'show'])->name('assets.show');
+                Route::post('/assets/{asset}/assign', [\App\Http\Controllers\Api\V1\Hr\AssetManagementController::class, 'assign'])->name('assets.assign');
+                Route::post('/assets/{asset}/return', [\App\Http\Controllers\Api\V1\Hr\AssetManagementController::class, 'returnAsset'])->name('assets.return');
+
+                // Admin & Workplace Operations: Procurement & Purchase Orders
+                Route::get('/procurement', [\App\Http\Controllers\Api\V1\Hr\ProcurementController::class, 'index'])->name('procurement.index');
+                Route::post('/procurement/vendors', [\App\Http\Controllers\Api\V1\Hr\ProcurementController::class, 'storeVendor'])->name('procurement.vendors.store');
+                Route::post('/procurement/orders', [\App\Http\Controllers\Api\V1\Hr\ProcurementController::class, 'storeOrder'])->name('procurement.orders.store');
+                Route::post('/procurement/orders/{order}/advance', [\App\Http\Controllers\Api\V1\Hr\ProcurementController::class, 'advanceOrder'])->name('procurement.orders.advance');
+
+                // Analytics & Resource Intelligence + Employee Recoverables
+                Route::get('/intelligence', [\App\Http\Controllers\Api\V1\Hr\ResourceIntelligenceController::class, 'index'])->name('intelligence.index');
+                Route::post('/intelligence/liabilities', [\App\Http\Controllers\Api\V1\Hr\ResourceIntelligenceController::class, 'storeLiability'])->name('intelligence.liabilities.store');
+                Route::post('/intelligence/liabilities/{liability}/recover', [\App\Http\Controllers\Api\V1\Hr\ResourceIntelligenceController::class, 'recordRecovery'])->name('intelligence.liabilities.recover');
+
+                // Secured HR Mail Inbox & Live DB-Backed AI Co-Pilot
+                Route::get('/mail', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'index'])->name('mail.index');
+                Route::post('/mail/configure', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'configure'])->name('mail.configure');
+                Route::post('/mail/approve-read', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'approveRead'])->name('mail.approve-read');
+                Route::post('/mail/sync', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'sync'])->name('mail.sync');
+                Route::patch('/mail/messages/{message}', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'updateMessage'])->name('mail.messages.update');
+                Route::post('/mail/messages/{message}/promote-candidate', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'promoteToCandidate'])->name('mail.messages.promote-candidate');
+                Route::post('/copilot', [\App\Http\Controllers\Api\V1\Hr\HrCopilotController::class, 'ask'])->name('copilot.ask');
+            });
+        });
+
+        Route::get('/leaves', [HrAdminController::class, 'leaves'])
+            ->middleware('permission:employee.leaves.manage')
+            ->name('leaves');
+        Route::patch('/leaves/{leave}', [HrAdminController::class, 'updateLeave'])
+            ->middleware('permission:employee.leaves.manage')
+            ->name('leaves.update');
+
+        Route::get('/wfh', [HrAdminController::class, 'wfh'])
+            ->middleware('permission:employee.wfh.manage')
+            ->name('wfh');
+        Route::patch('/wfh/{wfh}', [HrAdminController::class, 'updateWfh'])
+            ->middleware('permission:employee.wfh.manage')
+            ->name('wfh.update');
+
+        Route::get('/employees', [HrAdminController::class, 'employees'])
+            ->middleware('permission:employee.validate,users.manage')
+            ->name('employees');
+        Route::post('/employees', [HrAdminController::class, 'storeEmployee'])
+            ->middleware('permission:employee.validate,users.manage')
+            ->name('employees.store');
+        Route::post('/employees/validate', [HrAdminController::class, 'validateEmployee'])
+            ->middleware('permission:employee.validate')
+            ->name('employees.validate');
+        Route::patch('/employees/{user}', [HrAdminController::class, 'updateEmployee'])
+            ->middleware('permission:employee.validate,users.manage')
+            ->name('employees.update');
+
+        Route::get('/idcards', [HrAdminController::class, 'idcards'])
+            ->middleware('permission:employee.idcards.manage')
+            ->name('idcards');
+        Route::post('/idcards', [HrAdminController::class, 'storeIdCard'])
+            ->middleware('permission:employee.idcards.manage')
+            ->name('idcards.store');
+        Route::patch('/idcards/{idcard}', [HrAdminController::class, 'updateIdCard'])
+            ->middleware('permission:employee.idcards.manage')
+            ->name('idcards.update');
+
+        // Employee Self-Service (ESS) Portal
+        Route::prefix('ess')->name('ess.')->middleware('permission:hr.ess.access')->group(function (): void {
+            Route::get('/', [EmployeeSelfServiceController::class, 'dashboard'])->name('dashboard');
+            Route::get('/leaves', [EmployeeSelfServiceController::class, 'leaves'])->name('leaves');
+            Route::post('/leaves', [EmployeeSelfServiceController::class, 'storeLeave'])->name('leaves.store');
+            Route::post('/wfh', [EmployeeSelfServiceController::class, 'storeWfh'])->name('wfh.store');
+            Route::get('/requests', [EmployeeSelfServiceController::class, 'requests'])->name('requests');
+            Route::post('/requests', [EmployeeSelfServiceController::class, 'storeRequest'])->name('requests.store');
+        });
     });
 });
 
@@ -195,3 +358,11 @@ Route::prefix('pay')->group(function (): void {
     Route::post('/{slug}/verify', [PublicPaymentLinkController::class, 'verifyPayment'])->name('public.pay.verify');
     Route::get('/{slug}/success/{transaction}', [PublicPaymentLinkController::class, 'success'])->name('public.pay.success');
 });
+
+// Public Tokenized Employee Onboarding Digital Agreement Signing (No Login Required)
+Route::get('/onboarding/sign/{token}', [\App\Http\Controllers\Api\V1\Hr\OnboardingAgreementController::class, 'showPublicSignPage'])->name('hr.public.sign-agreement');
+Route::post('/onboarding/sign/{token}', [\App\Http\Controllers\Api\V1\Hr\OnboardingAgreementController::class, 'submitPublicSignature'])->name('hr.public.sign-agreement.submit');
+
+// Public Organization Career Portal & Direct Job Posting Pages (Shareable by HR)
+Route::get('/careers/{orgSlug}', [\App\Http\Controllers\Api\V1\Hr\PublicCareerPortalController::class, 'showPublicCareersPage'])->name('hr.public.careers');
+Route::get('/careers/{orgSlug}/{jobSlug}', [\App\Http\Controllers\Api\V1\Hr\PublicCareerPortalController::class, 'showPublicCareersPage'])->name('hr.public.careers.job');

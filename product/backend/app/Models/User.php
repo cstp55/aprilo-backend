@@ -55,6 +55,26 @@ class User extends Authenticatable
         return $this->hasOne(IdCard::class);
     }
 
+    public function hrProfile(): HasOne
+    {
+        return $this->hasOne(HrEmployeeProfile::class);
+    }
+
+    public function leaveBalances(): HasMany
+    {
+        return $this->hasMany(HrLeaveBalance::class);
+    }
+
+    public function specialRequests(): HasMany
+    {
+        return $this->hasMany(HrSpecialRequest::class);
+    }
+
+    public function directReports(): HasMany
+    {
+        return $this->hasMany(HrEmployeeProfile::class, 'manager_id');
+    }
+
     public function agentSupport(): HasOne
     {
         return $this->hasOne(AgentSupport::class);

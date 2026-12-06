@@ -167,3 +167,227 @@ Route::prefix('webhooks/support')->group(function (): void {
     Route::post('/email', [\App\Http\Controllers\Api\Support\SupportWebhookController::class, 'handleEmail']);
     Route::post('/website', [\App\Http\Controllers\Api\Support\SupportWebhookController::class, 'handleWebsite']);
 });
+
+// Aprilo HR v2.0 Versioned REST API (/api/v1/hr/*)
+Route::prefix('v1/hr')->middleware('auth:sanctum')->group(function (): void {
+    // Multi-Client Consultancy Management
+    Route::post('/consultancies', [\App\Http\Controllers\Api\V1\Hr\ConsultancyController::class, 'store'])
+        ->middleware('permission:hr.clients.manage');
+    Route::get('/consultancies/{consultancy}/clients', [\App\Http\Controllers\Api\V1\Hr\ConsultancyController::class, 'clients'])
+        ->middleware('permission:hr.clients.manage');
+    Route::post('/consultancies/{consultancy}/clients', [\App\Http\Controllers\Api\V1\Hr\ConsultancyController::class, 'storeClient'])
+        ->middleware('permission:hr.clients.manage');
+    Route::post('/consultancies/{consultancy}/assignments', [\App\Http\Controllers\Api\V1\Hr\ConsultancyController::class, 'assignRecruiter'])
+        ->middleware('permission:hr.clients.manage');
+
+    // Job Requisitions & Approvals
+    Route::get('/jobs', [\App\Http\Controllers\Api\V1\Hr\JobController::class, 'index'])
+        ->middleware('permission:hr.jobs.view');
+    Route::post('/jobs', [\App\Http\Controllers\Api\V1\Hr\JobController::class, 'store'])
+        ->middleware('permission:hr.jobs.create');
+    Route::get('/jobs/{job}', [\App\Http\Controllers\Api\V1\Hr\JobController::class, 'show'])
+        ->middleware('permission:hr.jobs.view');
+    Route::put('/jobs/{job}', [\App\Http\Controllers\Api\V1\Hr\JobController::class, 'update'])
+        ->middleware('permission:hr.jobs.create');
+    Route::post('/jobs/{job}/submit-approval', [\App\Http\Controllers\Api\V1\Hr\JobController::class, 'submitApproval'])
+        ->middleware('permission:hr.jobs.create');
+    Route::post('/jobs/{job}/publish', [\App\Http\Controllers\Api\V1\Hr\JobController::class, 'publish'])
+        ->middleware('permission:hr.jobs.approve');
+
+    // Candidates (Reusable Person Profiles + Duplicate Detection)
+    Route::get('/candidates', [\App\Http\Controllers\Api\V1\Hr\CandidateController::class, 'index'])
+        ->middleware('permission:hr.candidates.view');
+    Route::post('/candidates', [\App\Http\Controllers\Api\V1\Hr\CandidateController::class, 'store'])
+        ->middleware('permission:hr.candidates.manage');
+    Route::get('/candidates/{candidate}', [\App\Http\Controllers\Api\V1\Hr\CandidateController::class, 'show'])
+        ->middleware('permission:hr.candidates.view');
+
+    // Applications, 14-Stage Pipeline, Audit History & Configurable 5-Criteria AI Screening
+    Route::get('/applications', [\App\Http\Controllers\Api\V1\Hr\ApplicationController::class, 'index'])
+        ->middleware('permission:hr.candidates.view,hr.applications.manage');
+    Route::post('/applications', [\App\Http\Controllers\Api\V1\Hr\ApplicationController::class, 'store'])
+        ->middleware('permission:hr.applications.manage,hr.candidates.manage');
+    Route::get('/applications/{application}', [\App\Http\Controllers\Api\V1\Hr\ApplicationController::class, 'show'])
+        ->middleware('permission:hr.candidates.view,hr.applications.manage');
+    Route::post('/applications/{application}/screen', [\App\Http\Controllers\Api\V1\Hr\ApplicationController::class, 'screen'])
+        ->middleware('permission:hr.screening.review');
+    Route::post('/applications/{application}/stage', [\App\Http\Controllers\Api\V1\Hr\ApplicationController::class, 'updateStage'])
+        ->middleware('permission:hr.applications.manage');
+    Route::get('/applications/{application}/history', [\App\Http\Controllers\Api\V1\Hr\ApplicationController::class, 'history'])
+        ->middleware('permission:hr.candidates.view,hr.applications.manage');
+
+    // AI Recruitment Intelligence (JD Generator, Private Resume Upload & Parsing, Per-Tenant Usage)
+    Route::post('/jobs/generate-jd', [\App\Http\Controllers\Api\V1\Hr\AiIntelligenceController::class, 'generateJd'])
+        ->middleware('permission:hr.jobs.create');
+    Route::post('/candidates/{candidate}/resume', [\App\Http\Controllers\Api\V1\Hr\AiIntelligenceController::class, 'uploadResume'])
+        ->middleware('permission:hr.candidates.manage');
+    Route::patch('/candidates/{candidate}/parsed-profile', [\App\Http\Controllers\Api\V1\Hr\AiIntelligenceController::class, 'correctParsedProfile'])
+        ->middleware('permission:hr.candidates.manage');
+    Route::get('/ai/usage', [\App\Http\Controllers\Api\V1\Hr\AiIntelligenceController::class, 'usage'])
+        ->middleware('permission:hr.reports.view,hr.dashboard.view');
+
+    // Verifiable Onboarding Pipeline, eKYC (PAN/Aadhaar) & Blocker Audit Logs
+    Route::get('/onboarding-pipelines', [\App\Http\Controllers\Api\V1\Hr\OnboardingPipelineController::class, 'index'])
+        ->middleware('permission:employee.onboarding.manage,hr.dashboard.view');
+    Route::get('/onboarding/{checklist}/pipeline', [\App\Http\Controllers\Api\V1\Hr\OnboardingPipelineController::class, 'pipeline'])
+        ->middleware('permission:employee.onboarding.manage,hr.dashboard.view');
+    Route::post('/onboarding/{checklist}/kyc', [\App\Http\Controllers\Api\V1\Hr\OnboardingPipelineController::class, 'submitKyc'])
+        ->middleware('permission:employee.onboarding.manage,hr.documents.manage');
+    Route::post('/verifications/{verification}/review', [\App\Http\Controllers\Api\V1\Hr\OnboardingPipelineController::class, 'reviewVerification'])
+        ->middleware('permission:employee.onboarding.manage,hr.documents.manage');
+    Route::post('/onboarding/items/{item}/verify', [\App\Http\Controllers\Api\V1\Hr\OnboardingPipelineController::class, 'verifyStep'])
+        ->middleware('permission:employee.onboarding.manage');
+    Route::post('/onboarding/{checklist}/agreement-link', [\App\Http\Controllers\Api\V1\Hr\OnboardingAgreementController::class, 'generateLink'])
+        ->middleware('permission:employee.onboarding.manage,hr.documents.manage');
+
+    // Interview Management & Scorecards (Sprint 4 & 5)
+    Route::get('/interviews', [\App\Http\Controllers\Api\V1\Hr\InterviewController::class, 'index'])
+        ->middleware('permission:hr.interviews.manage');
+    Route::post('/interviews', [\App\Http\Controllers\Api\V1\Hr\InterviewController::class, 'store'])
+        ->middleware('permission:hr.interviews.manage');
+    Route::put('/interviews/{interview}', [\App\Http\Controllers\Api\V1\Hr\InterviewController::class, 'update'])
+        ->middleware('permission:hr.interviews.manage');
+    Route::post('/interviews/{interview}/feedback', [\App\Http\Controllers\Api\V1\Hr\InterviewController::class, 'feedback'])
+        ->middleware('permission:hr.interviews.manage');
+
+    // Offer Management & Mandatory Approval Workflow (Sprint 4 & 5)
+    Route::post('/offers', [\App\Http\Controllers\Api\V1\Hr\OfferController::class, 'store'])
+        ->middleware('permission:hr.applications.manage,hr.offers.approve');
+    Route::get('/offers/{offer}', [\App\Http\Controllers\Api\V1\Hr\OfferController::class, 'show'])
+        ->middleware('permission:hr.applications.manage,hr.offers.approve');
+    Route::post('/offers/{offer}/submit-approval', [\App\Http\Controllers\Api\V1\Hr\OfferController::class, 'submitApproval'])
+        ->middleware('permission:hr.applications.manage,hr.offers.approve');
+    Route::post('/offers/{offer}/approve', [\App\Http\Controllers\Api\V1\Hr\OfferController::class, 'decideApproval'])
+        ->middleware('permission:hr.offers.approve');
+    Route::post('/offers/{offer}/send', [\App\Http\Controllers\Api\V1\Hr\OfferController::class, 'send'])
+        ->middleware('permission:hr.applications.manage,hr.offers.approve');
+
+    // Workflow Automation Engine & Consultancy Analytics (Sprint 6)
+    Route::get('/workflows', [\App\Http\Controllers\Api\V1\Hr\WorkflowController::class, 'index'])
+        ->middleware('permission:hr.dashboard.view,hr.jobs.view');
+    Route::post('/workflows', [\App\Http\Controllers\Api\V1\Hr\WorkflowController::class, 'store'])
+        ->middleware('permission:hr.jobs.create,hr.clients.manage');
+    Route::post('/workflows/{workflow}/activate', [\App\Http\Controllers\Api\V1\Hr\WorkflowController::class, 'activate'])
+        ->middleware('permission:hr.jobs.create,hr.clients.manage');
+    Route::post('/workflows/trigger', [\App\Http\Controllers\Api\V1\Hr\WorkflowController::class, 'trigger'])
+        ->middleware('permission:hr.applications.manage,hr.jobs.create');
+    Route::get('/workflow-executions', [\App\Http\Controllers\Api\V1\Hr\WorkflowController::class, 'executions'])
+        ->middleware('permission:hr.dashboard.view,hr.reports.view');
+    Route::get('/workflow-executions/{execution}', [\App\Http\Controllers\Api\V1\Hr\WorkflowController::class, 'showExecution'])
+        ->middleware('permission:hr.dashboard.view,hr.reports.view');
+    Route::get('/analytics/recruitment', [\App\Http\Controllers\Api\V1\Hr\ConsultancyAnalyticsController::class, 'recruitment'])
+        ->middleware('permission:hr.reports.view,hr.dashboard.view');
+
+    // Aprilo HR v3.0 Vertical Slice 1: Conversational Requirements, Connectors & Autonomous Sourcing
+    Route::post('/requirements/analyze', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'analyze'])
+        ->middleware('permission:hr.jobs.create,hr.jobs.view');
+    Route::get('/requirements', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'index'])
+        ->middleware('permission:hr.jobs.view,hr.dashboard.view');
+    Route::post('/requirements', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'store'])
+        ->middleware('permission:hr.jobs.create');
+    Route::get('/requirements/{requirement}', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'show'])
+        ->middleware('permission:hr.jobs.view,hr.dashboard.view');
+    Route::put('/requirements/{requirement}/skills', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'updateSkills'])
+        ->middleware('permission:hr.jobs.create');
+    Route::post('/requirements/{requirement}/clarify', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'clarify'])
+        ->middleware('permission:hr.jobs.create');
+    Route::post('/requirements/{requirement}/approve', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'approve'])
+        ->middleware('permission:hr.jobs.approve,hr.jobs.create');
+    Route::post('/requirements/{requirement}/source', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'source'])
+        ->middleware('permission:hr.candidates.manage,hr.jobs.create');
+    Route::get('/requirements/{requirement}/workflow', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'workflow'])
+        ->middleware('permission:hr.jobs.view,hr.dashboard.view');
+    Route::post('/requirements/{requirement}/selections', [\App\Http\Controllers\Api\V1\Hr\RequirementController::class, 'selectCandidate'])
+        ->middleware('permission:hr.candidates.manage,hr.applications.manage');
+
+    Route::get('/sources', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'index'])
+        ->middleware('permission:hr.jobs.view,hr.dashboard.view');
+    Route::post('/sources/{sourceConnection}/test', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'test'])
+        ->middleware('permission:hr.jobs.create,hr.candidates.manage');
+
+    // Workflow Studio (Multi-Pipeline Builder) & Big-Data Employee Directory
+    Route::get('/workflows-studio', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'index'])
+        ->middleware('permission:hr.dashboard.view,hr.jobs.view');
+    Route::post('/workflows-studio', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'store'])
+        ->middleware('permission:hr.jobs.create,hr.clients.manage');
+    Route::put('/workflows-studio/{workflow}', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'update'])
+        ->middleware('permission:hr.jobs.create,hr.clients.manage');
+    Route::get('/employees-directory', [\App\Http\Controllers\Api\V1\Hr\EmployeeDirectoryController::class, 'index'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+
+    // HR Settings, Branding, Roles & Demo Expiry Gate
+    Route::get('/settings', [\App\Http\Controllers\Api\V1\Hr\HrSettingsController::class, 'show'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/settings/branding', [\App\Http\Controllers\Api\V1\Hr\HrSettingsController::class, 'updateBranding'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/settings/roles', [\App\Http\Controllers\Api\V1\Hr\HrSettingsController::class, 'storeRole'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/settings/activation-request', [\App\Http\Controllers\Api\V1\Hr\HrSettingsController::class, 'requestActivation']);
+    Route::post('/admin/activation-requests/{organizationId}/respond', [\App\Http\Controllers\Api\V1\Hr\HrSettingsController::class, 'superAdminRespond']);
+
+    // Admin & Workplace Operations: Assets, Procurement & Resource Intelligence
+    Route::get('/assets', [\App\Http\Controllers\Api\V1\Hr\AssetManagementController::class, 'index'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/assets', [\App\Http\Controllers\Api\V1\Hr\AssetManagementController::class, 'store'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::get('/assets/{asset}', [\App\Http\Controllers\Api\V1\Hr\AssetManagementController::class, 'show'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/assets/{asset}/assign', [\App\Http\Controllers\Api\V1\Hr\AssetManagementController::class, 'assign'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/assets/{asset}/return', [\App\Http\Controllers\Api\V1\Hr\AssetManagementController::class, 'returnAsset'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+
+    Route::get('/procurement', [\App\Http\Controllers\Api\V1\Hr\ProcurementController::class, 'index'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/procurement/vendors', [\App\Http\Controllers\Api\V1\Hr\ProcurementController::class, 'storeVendor'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/procurement/orders', [\App\Http\Controllers\Api\V1\Hr\ProcurementController::class, 'storeOrder'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/procurement/orders/{order}/advance', [\App\Http\Controllers\Api\V1\Hr\ProcurementController::class, 'advanceOrder'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+
+    Route::get('/intelligence', [\App\Http\Controllers\Api\V1\Hr\ResourceIntelligenceController::class, 'index'])
+        ->middleware('permission:hr.dashboard.view,hr.reports.view');
+    Route::post('/intelligence/liabilities', [\App\Http\Controllers\Api\V1\Hr\ResourceIntelligenceController::class, 'storeLiability'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/intelligence/liabilities/{liability}/recover', [\App\Http\Controllers\Api\V1\Hr\ResourceIntelligenceController::class, 'recordRecovery'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+
+    // Secured HR Mail Inbox & Live DB-Backed AI Co-Pilot
+    Route::get('/mail', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'index'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/mail/configure', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'configure'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/mail/approve-read', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'approveRead'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/mail/sync', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'sync'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::patch('/mail/messages/{message}', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'updateMessage'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/mail/messages/{message}/promote-candidate', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'promoteToCandidate'])
+        ->middleware('permission:hr.candidates.manage,hr.dashboard.view');
+    Route::post('/copilot', [\App\Http\Controllers\Api\V1\Hr\HrCopilotController::class, 'ask'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+});
+
+// Signed Inbound HR Email Webhook (Authenticated by per-tenant cryptographic webhook_secret)
+Route::post('/v1/hr/mail/inbound/{webhookSecret}', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'inboundWebhook'])
+    ->middleware('throttle:60,1');
+
+// Public Tokenized Digital Agreement Signature Endpoint
+Route::post('/v1/hr/public/onboarding/sign/{token}', [\App\Http\Controllers\Api\V1\Hr\OnboardingAgreementController::class, 'submitPublicSignature'])
+    ->middleware('throttle:30,1');
+
+// Public Career Portal & Tokenized Candidate Offer Endpoints (Rate-Limited, Zero Internal Leakage)
+Route::prefix('v1/hr/public')->group(function (): void {
+    Route::get('/careers/{orgSlug}', [\App\Http\Controllers\Api\V1\Hr\PublicCareerPortalController::class, 'careers'])
+        ->middleware('throttle:120,1');
+    Route::post('/careers/{orgSlug}/jobs/{job}/apply', [\App\Http\Controllers\Api\V1\Hr\PublicCareerPortalController::class, 'apply'])
+        ->middleware('throttle:30,1');
+    Route::get('/applications/track/{trackingToken}', [\App\Http\Controllers\Api\V1\Hr\PublicCareerPortalController::class, 'trackApplication'])
+        ->middleware('throttle:60,1');
+    Route::get('/offers/{acceptanceToken}', [\App\Http\Controllers\Api\V1\Hr\PublicCareerPortalController::class, 'showOffer'])
+        ->middleware('throttle:60,1');
+    Route::post('/offers/{acceptanceToken}/respond', [\App\Http\Controllers\Api\V1\Hr\PublicCareerPortalController::class, 'respondOffer'])
+        ->middleware('throttle:20,1');
+});

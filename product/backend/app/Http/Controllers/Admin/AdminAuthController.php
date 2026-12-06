@@ -59,15 +59,27 @@ class AdminAuthController extends Controller
 
     private function isAdmin(string $role): bool
     {
-        return in_array($role, [UserRole::Owner->value, UserRole::HrAdmin->value, 'super_admin'], true);
+        return in_array($role, [
+            UserRole::Owner->value,
+            UserRole::HrAdmin->value,
+            UserRole::Employee->value,
+            'dept_manager',
+            'super_admin',
+        ], true);
     }
 
     private function dashboardRoute(Request $request, bool $intended = false): RedirectResponse
     {
         $user = $request->user();
-        $route = $user->isSuperAdmin()
-            ? 'admin.super.dashboard'
-            : ($user->role_slug === UserRole::HrAdmin->value ? 'admin.leaves' : 'admin.dashboard');
+        if ($user->isSuperAdmin()) {
+            $route = 'admin.super.dashboard';
+        } elseif ($user->role_slug === UserRole::HrAdmin->value || $user->role_slug === 'dept_manager') {
+            $route = 'admin.hr.dashboard';
+        } elseif ($user->role_slug === UserRole::Employee->value) {
+            $route = 'admin.ess.dashboard';
+        } else {
+            $route = 'admin.dashboard';
+        }
 
         return $intended
             ? redirect()->intended(route($route))

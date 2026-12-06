@@ -29,6 +29,14 @@ class AdminConsoleController extends Controller
             return redirect()->route('admin.super.dashboard');
         }
 
+        if ($request->user()->isHrAdmin() || $request->user()->isDeptManager()) {
+            return redirect()->route('admin.hr.dashboard');
+        }
+
+        if ($request->user()->isEmployee()) {
+            return redirect()->route('admin.ess.dashboard');
+        }
+
         $organization = $request->user()->organization;
 
         $hasAnyProduct = $organization?->hasActiveProductCategory('ai_support')
@@ -40,6 +48,14 @@ class AdminConsoleController extends Controller
             || $organization?->hasActiveProductCategory('infrastructure')
             || $organization?->hasActiveProductCategory('financial')
             || ($organization && $organization->products()->wherePivot('status', 'active')->exists());
+
+        if ($request->user()->role_slug === 'owner'
+            && ! $organization?->hasActiveProductCategory('ai_support')
+            && ! $organization?->hasActiveProductCategory('chatbot')
+            && ! $organization?->hasActiveProductCategory('support_saas')
+            && ($organization?->hasActiveProductCategory('hr') || $organization?->hasActiveProductCategory('aprilo-hr'))) {
+            return redirect()->route('admin.hr.dashboard');
+        }
 
         if ($request->user()->role_slug === 'owner'
             && ! $organization?->hasActiveProductCategory('ai_support')
@@ -1158,8 +1174,13 @@ class AdminConsoleController extends Controller
         $user = $request->user();
 
         if ($user?->role_slug === 'owner') {
-            if ($request->routeIs('admin.leaves*', 'admin.wfh*', 'admin.employees*', 'admin.idcards*')) {
-                abort_unless($user->organization?->hasActiveProductCategory('ai_support'), 403);
+            if ($request->routeIs('admin.leaves*', 'admin.wfh*', 'admin.employees*', 'admin.idcards*', 'admin.hr.*')) {
+                abort_unless(
+                    $user->organization?->hasActiveProductCategory('hr')
+                    || $user->organization?->hasActiveProductCategory('aprilo-hr')
+                    || $user->organization?->hasActiveProductCategory('ai_support'),
+                    403
+                );
             }
 
             if ($request->routeIs('admin.sources*', 'admin.settings.agent', 'admin.settings.design', 'admin.settings.deploy', 'admin.settings.connect*', 'admin.escalations*', 'admin.logs*', 'admin.chat*', 'admin.monitoring*', 'admin.settings.toggle-widget*')) {

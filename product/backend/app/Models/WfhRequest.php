@@ -16,13 +16,17 @@ class WfhRequest extends Model
         'date',
         'reason',
         'status',
+        'rejection_reason',
+        'source_channel',
         'approved_by',
+        'reviewed_at',
     ];
 
     protected function casts(): array
     {
         return [
             'date' => 'date',
+            'reviewed_at' => 'datetime',
         ];
     }
 

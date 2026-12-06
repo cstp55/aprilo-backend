@@ -47,6 +47,16 @@ trait HasPermissions
         return in_array($this->role_slug, ['hr_admin', 'super_admin'], true);
     }
 
+    public function isDeptManager(): bool
+    {
+        return $this->role_slug === 'dept_manager';
+    }
+
+    public function isEmployee(): bool
+    {
+        return $this->role_slug === 'employee';
+    }
+
     public function isEcommerceAdmin(): bool
     {
         return in_array($this->role_slug, ['ecommerce_admin', 'super_admin'], true);
@@ -142,19 +152,26 @@ trait HasPermissions
         $legacyRole = $this->attributes['role'] ?? 'employee';
 
         if ($legacyRole === 'hr_admin') {
-            // HR Admins have core & HR permissions by default
-            return str_starts_with($permissionSlug, 'core.')
-                || str_starts_with($permissionSlug, 'hr.')
-                || str_starts_with($permissionSlug, 'widget.')
-                || str_starts_with($permissionSlug, 'knowledge.')
-                || str_starts_with($permissionSlug, 'escalations.')
+            // HR Admins strictly receive HR operations & policy knowledge permissions (no chatbot/ecommerce clutter)
+            return str_starts_with($permissionSlug, 'hr.')
                 || str_starts_with($permissionSlug, 'employee.')
-                || str_starts_with($permissionSlug, 'billing.')
-                || str_starts_with($permissionSlug, 'logs.')
-                || str_starts_with($permissionSlug, 'dashboard.')
-                || str_starts_with($permissionSlug, 'analytics.')
-                || str_starts_with($permissionSlug, 'roles.')
-                || str_starts_with($permissionSlug, 'plugins.');
+                || str_starts_with($permissionSlug, 'knowledge.sources.')
+                || $permissionSlug === 'dashboard.view'
+                || $permissionSlug === 'users.manage';
+        }
+
+        if ($legacyRole === 'dept_manager') {
+            return in_array($permissionSlug, [
+                'hr.dashboard.view',
+                'hr.ess.access',
+                'employee.leaves.manage',
+                'employee.wfh.manage',
+                'hr.requests.manage',
+            ], true);
+        }
+
+        if ($legacyRole === 'employee') {
+            return $permissionSlug === 'hr.ess.access';
         }
 
         if ($legacyRole === 'ecommerce_admin') {

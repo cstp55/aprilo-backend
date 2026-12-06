@@ -34,11 +34,14 @@ class AdminConsoleTest extends TestCase
         $this->post('/admin/login', [
             'email' => 'hr@example.com',
             'password' => 'password',
-        ])->assertRedirect('/admin/leaves');
+        ])->assertRedirect('/admin/hr');
 
         $this->get('/admin')
+            ->assertRedirect('/admin/hr');
+
+        $this->get('/admin/hr')
             ->assertOk()
-            ->assertSee('Admin Dashboard');
+            ->assertSee('HR Operations Dashboard');
 
         $file = UploadedFile::fake()->createWithContent(
             'employee-handbook.txt',
