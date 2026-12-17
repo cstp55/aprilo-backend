@@ -29,6 +29,7 @@ class HrWorkflowCandidateState extends Model
         'last_contacted_at',
         'follow_up_count',
         'notes',
+        'interview_meta_json',
         'history_json',
     ];
 
@@ -36,6 +37,7 @@ class HrWorkflowCandidateState extends Model
     {
         return [
             'skills_json' => 'array',
+            'interview_meta_json' => 'array',
             'history_json' => 'array',
             'experience_years' => 'float',
             'match_score' => 'integer',

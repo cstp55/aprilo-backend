@@ -43,6 +43,91 @@ const nodePositions = ref({}); // custom user-dragged positions { [key]: { x, y 
 const transitionNote = ref('');
 const expandedHistoryId = ref(null);
 
+// Interview Round Type & In-House Interviewer Panel state for Workflow Canvas
+const INTERVIEW_ROUNDS = [
+    { key: 'ai_round', label: 'AI-Round', color: 'violet' },
+    { key: 'f2f_round', label: 'F2F-Round', color: 'amber' },
+    { key: 'virtual_round', label: 'Virtual Round', color: 'blue' },
+    { key: 'managerial_round', label: 'Managerial-Round', color: 'teal' },
+    { key: 'hr_round', label: 'HR-Round', color: 'emerald' },
+    { key: 'technical_round', label: 'Technical-Round', color: 'slate' },
+];
+const roundLabelOf = (key) => INTERVIEW_ROUNDS.find((r) => r.key === key)?.label || key || 'Technical-Round';
+const roundColorOf = (key) => INTERVIEW_ROUNDS.find((r) => r.key === key)?.color || 'slate';
+
+const WORKFLOW_STAGES = [
+    { key: 'discovery', label: 'Discovery' },
+    { key: 'hr_approval', label: 'Approval' },
+    { key: 'outreach_wait', label: 'Outreach' },
+    { key: 'interview', label: 'Interview' },
+    { key: 'offer', label: 'Offer' },
+    { key: 'onboarding', label: 'Onboarding' },
+];
+const stageProgressIndex = (nodeKey) => {
+    if (nodeKey === 'rejected') return 3;
+    if (nodeKey === 'offer_hold') return 4;
+    const idx = WORKFLOW_STAGES.findIndex((s) => s.key === nodeKey);
+    return idx >= 0 ? idx : 0;
+};
+
+const activeInterviewCandId = ref(null);
+const canvasInterviewForm = ref({
+    round_type: 'technical_round',
+    round_name: '',
+    scheduled_at: '',
+    meeting_link: 'https://meet.google.com/aprilo-hr',
+    location: '',
+    interviewer_ids: [],
+});
+
+const orgEmployees = computed(() => graphData.value?.organization_employees || []);
+
+const openCanvasInterviewScheduler = (cand) => {
+    if (activeInterviewCandId.value === cand.id) {
+        activeInterviewCandId.value = null;
+        return;
+    }
+    const tomorrow = new Date(Date.now() + 86400000);
+    const defaultEmp = orgEmployees.value[0]?.id;
+    const cur = cand.interview_meta_json?.current_round;
+    activeInterviewCandId.value = cand.id;
+    canvasInterviewForm.value = {
+        round_type: cur?.round_type || 'technical_round',
+        round_name: '',
+        scheduled_at: `${tomorrow.toISOString().slice(0, 10)} 11:00:00`,
+        meeting_link: cur?.meeting_link || 'https://meet.google.com/aprilo-hr',
+        location: cur?.location || '',
+        interviewer_ids: (cur?.interviewers || []).length > 0
+            ? cur.interviewers.map((iv) => iv.id)
+            : (defaultEmp ? [defaultEmp] : []),
+    };
+};
+
+const toggleCanvasInterviewer = (empId) => {
+    const idx = canvasInterviewForm.value.interviewer_ids.indexOf(empId);
+    if (idx >= 0) {
+        canvasInterviewForm.value.interviewer_ids.splice(idx, 1);
+    } else {
+        canvasInterviewForm.value.interviewer_ids.push(empId);
+    }
+};
+
+const submitCanvasInterview = async (cand, action) => {
+    if (!canvasInterviewForm.value.interviewer_ids.length) {
+        emit('notify', { text: 'Select at least one in-house employee interviewer to attend this interview.', type: 'error' });
+        return;
+    }
+    await executeCandidateTransition(cand, action, {
+        round_type: canvasInterviewForm.value.round_type,
+        round_name: canvasInterviewForm.value.round_name.trim() || undefined,
+        scheduled_at: canvasInterviewForm.value.scheduled_at.trim() || undefined,
+        meeting_link: canvasInterviewForm.value.round_type === 'f2f_round' ? undefined : (canvasInterviewForm.value.meeting_link.trim() || undefined),
+        location: canvasInterviewForm.value.round_type === 'f2f_round' ? (canvasInterviewForm.value.location.trim() || 'HQ Office') : undefined,
+        interviewer_ids: [...canvasInterviewForm.value.interviewer_ids],
+    });
+    activeInterviewCandId.value = null;
+};
+
 const nodeIconSvg = (key) => ({
     trigger: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
     discovery: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
@@ -230,7 +315,7 @@ const toggleAttachedPlugin = async (pluginKey) => {
     }
 };
 
-const executeCandidateTransition = async (candidateState, action) => {
+const executeCandidateTransition = async (candidateState, action, extraPayload = {}) => {
     if (!selectedWorkflowId.value) return;
     busy.value = true;
     try {
@@ -241,6 +326,7 @@ const executeCandidateTransition = async (candidateState, action) => {
                 body: JSON.stringify({
                     action,
                     note: transitionNote.value.trim() || undefined,
+                    ...extraPayload,
                 }),
             }
         );
@@ -969,6 +1055,28 @@ onMounted(() => loadWorkflows(1));
                                 <span>Follow-up: <strong>{{ node.meta?.follow_up_sent || 0 }}</strong></span>
                             </div>
 
+                            <!-- Special Node 5 Inline Block: Live Interview Round Types & In-House Panel Count -->
+                            <div v-if="node.key === 'interview'" class="wf-interview-summary">
+                                <div class="wf-iv-chips">
+                                    <span
+                                        v-for="(cnt, rtKey) in (node.meta?.by_round_type || {})"
+                                        :key="rtKey"
+                                        :class="['wf-rt-chip', 'rt-' + roundColorOf(rtKey)]"
+                                    >
+                                        {{ roundLabelOf(rtKey) }}: {{ cnt }}
+                                    </span>
+                                    <span
+                                        v-if="Object.keys(node.meta?.by_round_type || {}).length === 0"
+                                        class="wf-rt-chip rt-slate"
+                                    >
+                                        AI · F2F · Virtual · Tech · Mgr · HR
+                                    </span>
+                                </div>
+                                <div class="wf-iv-panel-meta">
+                                    In-house interviewers assigned: <strong>{{ node.meta?.assigned_interviewers_count || 0 }}</strong>
+                                </div>
+                            </div>
+
                             <!-- Special Node 6 Inline Block: Offer Sub-Statuses -->
                             <div v-if="node.key === 'offer'" class="wf-sub-stats">
                                 <span>Pending: <strong>{{ node.meta?.offer_pending || 0 }}</strong></span>
@@ -1084,6 +1192,47 @@ onMounted(() => loadWorkflows(1));
                                     <span v-if="cand.candidate_phone">{{ cand.candidate_phone }}</span>
                                 </div>
 
+                                <!-- Live Workflow Progress Bar (visible to anyone inspecting canvas) -->
+                                <div class="wfo-progress-strip" title="Candidate workflow progress">
+                                    <div
+                                        v-for="(st, sIdx) in WORKFLOW_STAGES"
+                                        :key="st.key"
+                                        class="wfo-prog-step"
+                                        :class="{
+                                            done: sIdx < stageProgressIndex(cand.current_node_key),
+                                            current: sIdx === stageProgressIndex(cand.current_node_key),
+                                            rejected: cand.current_node_key === 'rejected' && sIdx === 3,
+                                        }"
+                                    >
+                                        <span class="wfo-prog-bar"></span>
+                                        <span class="wfo-prog-lbl">{{ st.label }}</span>
+                                    </div>
+                                </div>
+
+                                <!-- Active Interview Round & In-House Panel Summary -->
+                                <div v-if="cand.interview_meta_json?.current_round" class="wfo-iv-card-info">
+                                    <div class="wfo-iv-top">
+                                        <span :class="['wf-rt-chip', 'rt-' + roundColorOf(cand.interview_meta_json.current_round.round_type)]">
+                                            {{ cand.interview_meta_json.current_round.round_type_label || roundLabelOf(cand.interview_meta_json.current_round.round_type) }}
+                                        </span>
+                                        <strong class="wfo-iv-rname">{{ cand.interview_meta_json.current_round.round_name }}</strong>
+                                    </div>
+                                    <div v-if="cand.interview_meta_json.current_round.scheduled_at" class="wfo-iv-time">
+                                        Scheduled: {{ cand.interview_meta_json.current_round.scheduled_at }}
+                                        <span v-if="(cand.interview_meta_json.rounds || []).length > 1"> · {{ cand.interview_meta_json.rounds.length }} rounds</span>
+                                    </div>
+                                    <div v-if="(cand.interview_meta_json.current_round.interviewers || []).length > 0" class="wfo-iv-panel-row">
+                                        <span class="wfo-iv-plbl">Interviewers:</span>
+                                        <span
+                                            v-for="iv in cand.interview_meta_json.current_round.interviewers"
+                                            :key="iv.id"
+                                            class="wfo-iv-emp-pill"
+                                        >
+                                            {{ iv.name }}<em v-if="iv.role === 'lead'"> (Lead)</em>
+                                        </span>
+                                    </div>
+                                </div>
+
                                 <!-- Context-Aware Node Action Buttons -->
                                 <div class="wfo-cand-actions">
                                     <!-- Node 3: HR Approval & Shortlist -->
@@ -1112,9 +1261,9 @@ onMounted(() => loadWorkflows(1));
                                             type="button"
                                             class="wfo-btn wfo-btn-primary wfo-btn-xs"
                                             :disabled="busy"
-                                            @click="executeCandidateTransition(cand, 'move_to_interview')"
+                                            @click="openCanvasInterviewScheduler(cand)"
                                         >
-                                            Replied → Move to Interview
+                                            {{ activeInterviewCandId === cand.id ? 'Close Round Setup' : 'Replied → Schedule Interview Round' }}
                                         </button>
                                         <button
                                             type="button"
@@ -1136,6 +1285,14 @@ onMounted(() => loadWorkflows(1));
 
                                     <!-- Node 5: Interview Evaluation -->
                                     <template v-else-if="cand.current_node_key === 'interview'">
+                                        <button
+                                            type="button"
+                                            class="wfo-btn wfo-btn-xs"
+                                            :disabled="busy"
+                                            @click="openCanvasInterviewScheduler(cand)"
+                                        >
+                                            {{ activeInterviewCandId === cand.id ? 'Close Round Setup' : '+ Schedule / Next Round' }}
+                                        </button>
                                         <button
                                             type="button"
                                             class="wfo-btn wfo-btn-primary wfo-btn-xs"
@@ -1205,6 +1362,94 @@ onMounted(() => loadWorkflows(1));
                                             Reopen to Shortlist
                                         </button>
                                     </template>
+                                </div>
+
+                                <!-- Inline Canvas Interview Round & In-House Interviewers Picker -->
+                                <div
+                                    v-if="activeInterviewCandId === cand.id && ['outreach_wait', 'interview'].includes(cand.current_node_key)"
+                                    class="wfo-iv-scheduler"
+                                >
+                                    <div class="wfo-iv-sched-title">Select Interview Round &amp; In-House Interviewers</div>
+                                    <div class="wfo-rt-grid">
+                                        <button
+                                            v-for="rt in INTERVIEW_ROUNDS"
+                                            :key="rt.key"
+                                            type="button"
+                                            class="wfo-rt-opt"
+                                            :class="{ active: canvasInterviewForm.round_type === rt.key }"
+                                            @click="canvasInterviewForm.round_type = rt.key"
+                                        >
+                                            {{ rt.label }}
+                                        </button>
+                                    </div>
+                                    <input
+                                        v-model="canvasInterviewForm.round_name"
+                                        type="text"
+                                        class="wfo-input wfo-input-sm"
+                                        :placeholder="`Round Name (default: ${roundLabelOf(canvasInterviewForm.round_type)})`"
+                                    />
+                                    <input
+                                        v-model="canvasInterviewForm.scheduled_at"
+                                        type="text"
+                                        class="wfo-input wfo-input-sm"
+                                        placeholder="YYYY-MM-DD HH:MM:SS"
+                                    />
+                                    <input
+                                        v-if="canvasInterviewForm.round_type === 'f2f_round'"
+                                        v-model="canvasInterviewForm.location"
+                                        type="text"
+                                        class="wfo-input wfo-input-sm"
+                                        placeholder="Office / F2F Location"
+                                    />
+                                    <input
+                                        v-else
+                                        v-model="canvasInterviewForm.meeting_link"
+                                        type="text"
+                                        class="wfo-input wfo-input-sm"
+                                        placeholder="Meeting / AI Interview Link"
+                                    />
+
+                                    <div class="wfo-iv-emp-box">
+                                        <div class="wfo-iv-emp-head">
+                                            In-House Employee Interviewers ({{ canvasInterviewForm.interviewer_ids.length }})
+                                        </div>
+                                        <div class="wfo-iv-emp-list">
+                                            <label
+                                                v-for="emp in orgEmployees"
+                                                :key="emp.id"
+                                                class="wfo-iv-emp-opt"
+                                                :class="{ checked: canvasInterviewForm.interviewer_ids.includes(emp.id) }"
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    :checked="canvasInterviewForm.interviewer_ids.includes(emp.id)"
+                                                    @change="toggleCanvasInterviewer(emp.id)"
+                                                />
+                                                <span>
+                                                    <strong>{{ emp.name }}</strong>
+                                                    <small> · {{ emp.designation }}</small>
+                                                </span>
+                                            </label>
+                                        </div>
+                                    </div>
+
+                                    <div class="wfo-row-btns">
+                                        <button
+                                            type="button"
+                                            class="wfo-btn wfo-btn-primary wfo-btn-xs"
+                                            :disabled="busy || canvasInterviewForm.interviewer_ids.length === 0"
+                                            @click="submitCanvasInterview(cand, cand.current_node_key === 'outreach_wait' ? 'move_to_interview' : 'schedule_interview_round')"
+                                        >
+                                            Confirm {{ roundLabelOf(canvasInterviewForm.round_type) }}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="wfo-btn wfo-btn-xs"
+                                            @click="activeInterviewCandId = null"
+                                        >
+                                            Cancel
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <!-- Expandable Transition Audit History -->
@@ -1698,4 +1943,51 @@ onMounted(() => loadWorkflows(1));
 .wfo-step-row { display: grid; grid-template-columns: 24px 1.2fr 1fr 0.9fr auto; gap: 6px; align-items: center; }
 .wfo-step-num { width: 22px; height: 22px; border-radius: 50%; background: #059669; color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .wfo-modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; padding-top: 12px; border-top: 1px solid #f1f5f9; }
+
+/* Canvas Interview Node Summary + Progress Strip + Inline Interviewer Scheduler */
+.wf-interview-summary { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e2e8f0; display: flex; flex-direction: column; gap: 5px; }
+.wf-iv-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.wf-rt-chip { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; }
+.wf-rt-chip.rt-violet { background: #f3e8ff; color: #6d28d9; }
+.wf-rt-chip.rt-amber { background: #fef3c7; color: #b45309; }
+.wf-rt-chip.rt-blue { background: #dbeafe; color: #1d4ed8; }
+.wf-rt-chip.rt-teal { background: #ccfbf1; color: #0f766e; }
+.wf-rt-chip.rt-emerald { background: #d1fae5; color: #065f46; }
+.wf-rt-chip.rt-slate { background: #e2e8f0; color: #334155; }
+.wf-iv-panel-meta { font-size: 10.5px; color: #475569; }
+
+.wfo-progress-strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 8px; }
+.wfo-prog-step { display: flex; flex-direction: column; gap: 2px; }
+.wfo-prog-bar { height: 4px; border-radius: 999px; background: #e2e8f0; transition: background-color 180ms ease; }
+.wfo-prog-step.done .wfo-prog-bar { background: #059669; }
+.wfo-prog-step.current .wfo-prog-bar { background: #2563eb; }
+.wfo-prog-step.rejected .wfo-prog-bar { background: #dc2626; }
+.wfo-prog-lbl { font-size: 9px; color: #64748b; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wfo-prog-step.current .wfo-prog-lbl { color: #0f172a; font-weight: 700; }
+
+.wfo-iv-card-info { margin-top: 8px; padding: 8px 9px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 4px; }
+.wfo-iv-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wfo-iv-rname { font-size: 11.5px; color: #0f172a; }
+.wfo-iv-time { font-size: 10.5px; color: #64748b; }
+.wfo-iv-panel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px; }
+.wfo-iv-plbl { font-size: 10.5px; font-weight: 600; color: #475569; }
+.wfo-iv-emp-pill { font-size: 10.5px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; padding: 1px 6px; border-radius: 999px; font-weight: 600; }
+.wfo-iv-emp-pill em { font-style: normal; opacity: 0.8; }
+
+.wfo-iv-scheduler { margin-top: 10px; padding: 10px; border-radius: 9px; background: #f8fafc; border: 1px solid #cbd5e1; display: flex; flex-direction: column; gap: 7px; animation: apRiseIn 180ms ease both; }
+.wfo-iv-sched-title { font-size: 11.5px; font-weight: 700; color: #0f172a; }
+.wfo-rt-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+.wfo-rt-opt { border: 1px solid #cbd5e1; background: #fff; color: #334155; padding: 5px 6px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer; transition: all 140ms ease; }
+.wfo-rt-opt:hover { border-color: #059669; color: #065f46; }
+.wfo-rt-opt.active { background: #059669; border-color: #059669; color: #fff; }
+.wfo-input-sm { width: 100%; box-sizing: border-box; font-size: 11.5px; padding: 6px 8px; }
+.wfo-iv-emp-box { border: 1px solid #e2e8f0; border-radius: 7px; background: #fff; padding: 7px; }
+.wfo-iv-emp-head { font-size: 11px; font-weight: 700; color: #334155; margin-bottom: 5px; }
+.wfo-iv-emp-list { max-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.wfo-iv-emp-opt { display: flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.wfo-iv-emp-opt:hover { background: #f8fafc; }
+.wfo-iv-emp-opt.checked { background: #ecfdf5; color: #065f46; }
+.wfo-iv-emp-opt input { accent-color: #059669; }
+.wfo-cand-card { transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease; }
+.wfo-cand-card:hover { border-color: rgba(22, 167, 101, 0.45); box-shadow: 0 6px 16px -10px rgba(8, 125, 74, 0.28); }
 </style>

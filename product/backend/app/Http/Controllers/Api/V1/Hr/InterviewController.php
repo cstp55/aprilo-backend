@@ -48,6 +48,7 @@ class InterviewController extends Controller
         $validated = $request->validate([
             'application_id' => ['required', 'uuid', 'exists:hr_applications,id'],
             'round_name' => ['required', 'string', 'max:100'],
+            'round_type' => ['nullable', Rule::in(array_keys(HrInterview::ROUND_TYPES))],
             'round_number' => ['nullable', 'integer', 'min:1', 'max:20'],
             'mode' => ['nullable', Rule::in(['video', 'phone', 'in_person'])],
             'meeting_link' => ['nullable', 'url', 'max:500'],
@@ -74,6 +75,7 @@ class InterviewController extends Controller
 
         $validated = $request->validate([
             'round_name' => ['sometimes', 'string', 'max:100'],
+            'round_type' => ['sometimes', Rule::in(array_keys(HrInterview::ROUND_TYPES))],
             'mode' => ['sometimes', Rule::in(['video', 'phone', 'in_person'])],
             'meeting_link' => ['sometimes', 'nullable', 'url', 'max:500'],
             'location' => ['sometimes', 'nullable', 'string', 'max:255'],
@@ -82,6 +84,8 @@ class InterviewController extends Controller
             'timezone' => ['sometimes', 'timezone'],
             'status' => ['sometimes', Rule::in(['scheduled', 'rescheduled', 'completed', 'cancelled', 'no_show'])],
             'outcome' => ['sometimes', Rule::in(['pending', 'strong_yes', 'pass', 'fail', 'no_decision'])],
+            'interviewer_ids' => ['sometimes', 'array'],
+            'interviewer_ids.*' => ['uuid', 'exists:users,id'],
         ]);
 
         return response()->json(['data' => $this->interviews->update($interview, $validated)]);

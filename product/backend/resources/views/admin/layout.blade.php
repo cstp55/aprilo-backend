@@ -669,6 +669,26 @@
         }
         aiMessages.scrollTop = aiMessages.scrollHeight;
     });
+
+    // Zero-overhead passive pointer spotlight for cards & panels across the project
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        let rafPending = false;
+        let lastEvt = null;
+        document.addEventListener('pointermove', (e) => {
+            const target = e.target?.closest?.('.kpi-card, .ap-kpi-card, .panel, .ap-card');
+            if (!target) return;
+            lastEvt = { target, x: e.clientX, y: e.clientY };
+            if (rafPending) return;
+            rafPending = true;
+            requestAnimationFrame(() => {
+                rafPending = false;
+                if (!lastEvt || !lastEvt.target.isConnected) return;
+                const rect = lastEvt.target.getBoundingClientRect();
+                lastEvt.target.style.setProperty('--ap-mx', (lastEvt.x - rect.left) + 'px');
+                lastEvt.target.style.setProperty('--ap-my', (lastEvt.y - rect.top) + 'px');
+            });
+        }, { passive: true });
+    }
 })();
 </script>
 @stack('scripts')

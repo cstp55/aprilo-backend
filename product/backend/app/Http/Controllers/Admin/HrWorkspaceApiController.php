@@ -90,7 +90,7 @@ class HrWorkspaceApiController extends Controller
             ->get();
 
         $interviews = HrInterview::query()
-            ->with(['application.candidate:id,name,email', 'application.jobPosting:id,title', 'interviewers.user:id,name', 'feedback.interviewer:id,name'])
+            ->with(['application.candidate:id,name,email', 'application.jobPosting:id,title', 'interviewers.user.hrProfile.department', 'feedback.interviewer:id,name'])
             ->where('organization_id', $org->id)
             ->orderBy('scheduled_at')
             ->get();
@@ -462,19 +462,33 @@ class HrWorkspaceApiController extends Controller
                     'notes' => $c->notes,
                 ]),
             'candidateStages' => HrApplication::PIPELINE_STAGES,
+            'interviewRoundTypes' => HrInterview::ROUND_TYPES,
             'interviews' => $interviews->map(fn (HrInterview $i) => [
                 'id' => $i->id,
                 'application_id' => $i->application_id,
                 'candidate_name' => $i->application?->candidate?->name,
                 'job_title' => $i->application?->jobPosting?->title,
                 'round_name' => $i->round_name,
+                'round_type' => $i->round_type ?: 'technical_round',
+                'round_type_label' => HrInterview::roundTypeLabel($i->round_type),
+                'round_number' => $i->round_number,
                 'mode' => $i->mode,
                 'meeting_link' => $i->meeting_link,
+                'location' => $i->location,
+                'duration_minutes' => $i->duration_minutes,
                 'scheduled_at' => $i->scheduled_at?->timezone($i->timezone ?? 'Asia/Kolkata')->format('d M Y, h:i A'),
                 'timezone' => $i->timezone,
                 'status' => $i->status,
                 'outcome' => $i->outcome,
                 'interviewers' => $i->interviewers->map(fn ($iv) => $iv->user?->name)->filter()->values(),
+                'interviewer_details' => $i->interviewers->map(fn ($iv) => $iv->user ? [
+                    'id' => $iv->user->id,
+                    'name' => $iv->user->name,
+                    'email' => $iv->user->email,
+                    'designation' => $iv->user->hrProfile?->designation ?? 'Team Member',
+                    'department' => $iv->user->hrProfile?->department?->name ?? 'General',
+                    'role' => $iv->role ?? 'panel',
+                ] : null)->filter()->values(),
                 'feedback_count' => $i->feedback->count(),
                 'avg_rating' => $i->feedback->isNotEmpty() ? round($i->feedback->avg('overall_rating'), 1) : null,
             ]),
@@ -712,16 +726,24 @@ class HrWorkspaceApiController extends Controller
         $validated = $request->validate([
             'application_id' => ['required', 'uuid', Rule::exists('hr_applications', 'id')->where('organization_id', $user->organization_id)],
             'round_name' => ['required', 'string', 'max:100'],
+            'round_type' => ['required', Rule::in(array_keys(HrInterview::ROUND_TYPES))],
             'mode' => ['nullable', Rule::in(['video', 'phone', 'in_person'])],
             'meeting_link' => ['nullable', 'string', 'max:500'],
+            'location' => ['nullable', 'string', 'max:255'],
+            'duration_minutes' => ['nullable', 'integer', 'min:15', 'max:240'],
             'scheduled_at' => ['required', 'date'],
-            'interviewer_ids' => ['nullable', 'array'],
+            'interviewer_ids' => ['required', 'array', 'min:1'],
+            'interviewer_ids.*' => ['uuid', Rule::exists('users', 'id')->where('organization_id', $user->organization_id)],
         ]);
 
         $app = HrApplication::findOrFail($validated['application_id']);
         $interview = $this->interviewService->schedule($app, $validated, $user);
 
-        return response()->json(['ok' => true, 'id' => $interview->id, 'message' => "Interview '{$interview->round_name}' scheduled."], 201);
+        return response()->json([
+            'ok' => true,
+            'id' => $interview->id,
+            'message' => HrInterview::roundTypeLabel($interview->round_type) . " '{$interview->round_name}' scheduled with " . $interview->interviewers->count() . ' interviewer(s).',
+        ], 201);
     }
 
     public function submitInterviewFeedback(Request $request, HrInterview $interview): JsonResponse

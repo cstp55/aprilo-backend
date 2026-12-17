@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Hr;
 
 use App\Http\Controllers\Controller;
+use App\Models\HrInterview;
 use App\Models\HrWorkflowCandidateState;
 use App\Models\HrWorkflowDefinition;
 use App\Models\HrWorkflowPlugin;
@@ -11,6 +12,7 @@ use App\Services\Hr\WorkflowExecutionGraphService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class WorkflowStudioController extends Controller
 {
@@ -265,9 +267,16 @@ class WorkflowStudioController extends Controller
         $validated = $request->validate([
             'action' => [
                 'required',
-                'in:shortlist_and_email,mark_no_reply_call,send_follow_up,move_to_interview,interview_pass,interview_reject,offer_release,offer_hold,offer_accept,reopen_to_approval,resume_offer',
+                'in:shortlist_and_email,mark_no_reply_call,send_follow_up,move_to_interview,schedule_interview_round,interview_pass,interview_reject,offer_release,offer_hold,offer_accept,reopen_to_approval,resume_offer',
             ],
             'note' => ['nullable', 'string', 'max:500'],
+            'round_type' => ['nullable', Rule::in(array_keys(HrInterview::ROUND_TYPES))],
+            'round_name' => ['nullable', 'string', 'max:100'],
+            'scheduled_at' => ['nullable', 'date'],
+            'meeting_link' => ['nullable', 'string', 'max:500'],
+            'location' => ['nullable', 'string', 'max:255'],
+            'interviewer_ids' => ['nullable', 'array'],
+            'interviewer_ids.*' => ['uuid', Rule::exists('users', 'id')->where('organization_id', $request->user()->organization_id)],
         ]);
 
         $updated = $this->graphService->transitionCandidate(

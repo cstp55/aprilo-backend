@@ -25,12 +25,28 @@ class InterviewService
             $timezone = $data['timezone'] ?? 'Asia/Kolkata';
             $scheduledUtc = Carbon::parse($data['scheduled_at'], $timezone)->utc();
 
+            $roundType = array_key_exists((string) ($data['round_type'] ?? ''), HrInterview::ROUND_TYPES)
+                ? (string) $data['round_type']
+                : 'technical_round';
+
+            $defaultMode = match ($roundType) {
+                'f2f_round' => 'in_person',
+                'virtual_round', 'ai_round' => 'video',
+                default => 'video',
+            };
+
+            $roundName = trim((string) ($data['round_name'] ?? ''));
+            if ($roundName === '') {
+                $roundName = HrInterview::roundTypeLabel($roundType) . ' #' . $roundNumber;
+            }
+
             $interview = HrInterview::create([
                 'organization_id' => $application->organization_id,
                 'application_id' => $application->id,
-                'round_name' => trim($data['round_name']),
+                'round_name' => $roundName,
+                'round_type' => $roundType,
                 'round_number' => $roundNumber,
-                'mode' => $data['mode'] ?? 'video',
+                'mode' => $data['mode'] ?? $defaultMode,
                 'meeting_link' => $data['meeting_link'] ?? null,
                 'location' => $data['location'] ?? null,
                 'scheduled_at' => $scheduledUtc,
@@ -41,7 +57,19 @@ class InterviewService
                 'created_by' => $actor->id,
             ]);
 
-            foreach ($data['interviewer_ids'] ?? [] as $index => $interviewerId) {
+            $requestedIds = array_values(array_unique($data['interviewer_ids'] ?? []));
+            $validIdSet = User::query()
+                ->where('organization_id', $application->organization_id)
+                ->whereIn('id', $requestedIds)
+                ->pluck('id')
+                ->flip();
+
+            $orderedValidIds = array_values(array_filter(
+                $requestedIds,
+                fn ($id) => $validIdSet->has($id)
+            ));
+
+            foreach ($orderedValidIds as $index => $interviewerId) {
                 HrInterviewer::firstOrCreate(
                     [
                         'interview_id' => $interview->id,
@@ -58,11 +86,11 @@ class InterviewService
                     $application,
                     'interview_scheduled',
                     $actor,
-                    "Scheduled {$interview->round_name} ({$scheduledUtc->toIso8601String()})"
+                    "Scheduled {$interview->round_name} (" . HrInterview::roundTypeLabel($roundType) . ", {$scheduledUtc->toIso8601String()})"
                 );
             }
 
-            return $interview->load(['interviewers.user:id,name,email', 'application.candidate:id,name,email']);
+            return $interview->load(['interviewers.user.hrProfile.department', 'application.candidate:id,name,email']);
         });
     }
 
@@ -77,7 +105,7 @@ class InterviewService
             $updates['status'] = $data['status'] ?? 'rescheduled';
         }
 
-        foreach (['round_name', 'mode', 'meeting_link', 'location', 'duration_minutes', 'status', 'outcome'] as $field) {
+        foreach (['round_name', 'round_type', 'mode', 'meeting_link', 'location', 'duration_minutes', 'status', 'outcome'] as $field) {
             if (array_key_exists($field, $data)) {
                 $updates[$field] = $data[$field];
             }
@@ -85,7 +113,29 @@ class InterviewService
 
         $interview->update($updates);
 
-        return $interview->fresh(['interviewers.user:id,name,email', 'feedback.interviewer:id,name,email']);
+        if (array_key_exists('interviewer_ids', $data) && is_array($data['interviewer_ids'])) {
+            $requestedIds = array_values(array_unique($data['interviewer_ids']));
+            $validIdSet = User::query()
+                ->where('organization_id', $interview->organization_id)
+                ->whereIn('id', $requestedIds)
+                ->pluck('id')
+                ->flip();
+            $validIds = array_values(array_filter($requestedIds, fn ($id) => $validIdSet->has($id)));
+
+            HrInterviewer::query()
+                ->where('interview_id', $interview->id)
+                ->whereNotIn('user_id', $validIds)
+                ->delete();
+
+            foreach ($validIds as $index => $interviewerId) {
+                HrInterviewer::updateOrCreate(
+                    ['interview_id' => $interview->id, 'user_id' => $interviewerId],
+                    ['role' => $index === 0 ? 'lead' : 'panel']
+                );
+            }
+        }
+
+        return $interview->fresh(['interviewers.user.hrProfile.department', 'feedback.interviewer:id,name,email']);
     }
 
     public function submitFeedback(HrInterview $interview, array $data, User $interviewer): HrInterviewFeedback

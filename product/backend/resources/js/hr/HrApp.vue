@@ -139,8 +139,30 @@ const evidenceInputs = ref({});
 const kycForm = ref({ checklist_id: '', verification_type: 'aadhaar', document_number: '' });
 
 // Interview & Offer quick modals
+const INTERVIEW_ROUND_TYPES = [
+    { key: 'ai_round', label: 'AI-Round', mode: 'video', color: 'violet', defaultName: 'AI Screening Round' },
+    { key: 'f2f_round', label: 'F2F-Round', mode: 'in_person', color: 'amber', defaultName: 'Face-to-Face Round' },
+    { key: 'virtual_round', label: 'Virtual Round', mode: 'video', color: 'blue', defaultName: 'Virtual Video Round' },
+    { key: 'managerial_round', label: 'Managerial-Round', mode: 'video', color: 'teal', defaultName: 'Managerial Assessment Round' },
+    { key: 'hr_round', label: 'HR-Round', mode: 'video', color: 'emerald', defaultName: 'HR Culture & Offer Round' },
+    { key: 'technical_round', label: 'Technical-Round', mode: 'video', color: 'slate', defaultName: 'Technical Deep-Dive Round' },
+];
+
+const roundTypeMeta = (key) => INTERVIEW_ROUND_TYPES.find((r) => r.key === key) || INTERVIEW_ROUND_TYPES[5];
+
 const interviewModal = ref(null);
-const interviewForm = ref({ round_name: 'Technical Round 1', mode: 'video', meeting_link: 'https://meet.google.com/aprilo-hr', scheduled_at: '' });
+const interviewerSearch = ref('');
+const interviewForm = ref({
+    application_id: '',
+    round_type: 'technical_round',
+    round_name: 'Technical Deep-Dive Round',
+    mode: 'video',
+    meeting_link: 'https://meet.google.com/aprilo-hr',
+    location: '',
+    duration_minutes: 45,
+    scheduled_at: '',
+    interviewer_ids: [],
+});
 const offerModal = ref(null);
 const offerForm = ref({ designation: '', total_ctc: 1500000, currency: 'INR', joining_date: '' });
 
@@ -337,19 +359,70 @@ const syncPortal = (portal) => runAction(() => apiFetch('/portals/sync', 'POST',
 const changeAppStage = (app) => runAction(() => apiFetch(`/applications/${app.id}/stage`, 'PATCH', { stage: app.stage }));
 const hireApp = (app) => runAction(() => apiFetch(`/candidates/${app.candidate_id}/hire`, 'POST'));
 
-const openInterviewModal = (app) => {
-    interviewModal.value = app;
-    const tomorrow = new Date(Date.now() + 86400000);
-    interviewForm.value.scheduled_at = `${tomorrow.toISOString().slice(0, 10)} 11:00:00`;
-};
-const confirmScheduleInterview = () => runAction(async () => {
-    const res = await apiFetch('/interviews', 'POST', {
-        application_id: interviewModal.value.id || interviewModal.value.application_id,
-        ...interviewForm.value,
-    });
-    interviewModal.value = null;
-    return res;
+const filteredInterviewers = computed(() => {
+    const q = interviewerSearch.value.trim().toLowerCase();
+    const list = data.value.employees || [];
+    if (!q) return list;
+    return list.filter((e) =>
+        `${e.name || ''} ${e.designation || ''} ${e.department || ''} ${e.email || ''}`.toLowerCase().includes(q)
+    );
 });
+
+const selectRoundType = (rtKey) => {
+    const meta = roundTypeMeta(rtKey);
+    interviewForm.value.round_type = meta.key;
+    interviewForm.value.mode = meta.mode;
+    interviewForm.value.round_name = meta.defaultName;
+    if (meta.key === 'f2f_round' && !interviewForm.value.location) {
+        interviewForm.value.location = 'HQ Conference Room / Office';
+    }
+};
+
+const toggleInterviewer = (empId) => {
+    const idx = interviewForm.value.interviewer_ids.indexOf(empId);
+    if (idx >= 0) {
+        interviewForm.value.interviewer_ids.splice(idx, 1);
+    } else {
+        interviewForm.value.interviewer_ids.push(empId);
+    }
+};
+
+const openInterviewModal = (app = null) => {
+    const targetApp = app || (data.value.applications || [])[0] || null;
+    interviewModal.value = targetApp || { id: '', name: 'Select Candidate' };
+    interviewerSearch.value = '';
+    const tomorrow = new Date(Date.now() + 86400000);
+    const defaultInterviewer = (data.value.employees || [])[0]?.id;
+    interviewForm.value = {
+        application_id: targetApp?.id || targetApp?.application_id || '',
+        round_type: 'technical_round',
+        round_name: 'Technical Deep-Dive Round',
+        mode: 'video',
+        meeting_link: 'https://meet.google.com/aprilo-hr',
+        location: '',
+        duration_minutes: 45,
+        scheduled_at: `${tomorrow.toISOString().slice(0, 10)} 11:00:00`,
+        interviewer_ids: defaultInterviewer ? [defaultInterviewer] : [],
+    };
+};
+
+const confirmScheduleInterview = () => {
+    if (!interviewForm.value.application_id) {
+        showToast('Please select a candidate application first.', 'error');
+        return;
+    }
+    if (!interviewForm.value.interviewer_ids || interviewForm.value.interviewer_ids.length === 0) {
+        showToast('Please assign at least one in-house employee interviewer to attend this interview.', 'error');
+        return;
+    }
+    return runAction(async () => {
+        const res = await apiFetch('/interviews', 'POST', {
+            ...interviewForm.value,
+        });
+        interviewModal.value = null;
+        return res;
+    });
+};
 
 const openOfferModal = (app) => {
     offerModal.value = app;
@@ -676,22 +749,64 @@ onMounted(loadWorkspace);
             <section v-if="activeTab === 'interviews'" class="hrx-stack">
                 <div class="two-col">
                     <div class="panel">
-                        <div class="panel-head">
-                            <h2>Scheduled Interviews &amp; Scorecards ({{ data.interviews.length }})</h2>
+                        <div class="panel-head" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <div style="display: flex; align-items: center; gap: 9px;">
+                                <span class="ap-icon-badge sm blue">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                                </span>
+                                <h2>Scheduled Interviews &amp; Scorecards ({{ data.interviews.length }})</h2>
+                            </div>
+                            <button
+                                type="button"
+                                class="btn-xs green"
+                                :disabled="busy || data.applications.length === 0"
+                                @click="openInterviewModal(null)"
+                            >
+                                + Schedule Interview
+                            </button>
                         </div>
-                        <div v-if="data.interviews.length === 0" class="empty">No interviews scheduled yet.</div>
+                        <div v-if="data.interviews.length === 0" class="empty">No interviews scheduled yet. Click "+ Schedule Interview" to pick a round type and assign in-house interviewers.</div>
                         <table v-else class="hr-table">
                             <thead>
-                                <tr><th>Candidate &amp; Round</th><th>Schedule</th><th>Status / Score</th><th class="right">Action</th></tr>
+                                <tr>
+                                    <th>Candidate &amp; Round</th>
+                                    <th>In-House Interviewers</th>
+                                    <th>Schedule</th>
+                                    <th>Status / Score</th>
+                                    <th class="right">Action</th>
+                                </tr>
                             </thead>
                             <tbody>
                                 <tr v-for="iv in data.interviews" :key="iv.id">
                                     <td>
                                         <strong>{{ iv.candidate_name }}</strong>
-                                        <div class="small muted">{{ iv.round_name }} · {{ iv.job_title }}</div>
+                                        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 3px;">
+                                            <span :class="['round-pill', 'rt-' + roundTypeMeta(iv.round_type).color]">
+                                                {{ iv.round_type_label || roundTypeMeta(iv.round_type).label }}
+                                            </span>
+                                            <span class="small muted">{{ iv.round_name }}</span>
+                                        </div>
+                                        <div class="small muted">{{ iv.job_title }}</div>
+                                    </td>
+                                    <td>
+                                        <div v-if="(iv.interviewer_details || []).length > 0" class="iv-panel-chips">
+                                            <span
+                                                v-for="emp in iv.interviewer_details"
+                                                :key="emp.id"
+                                                class="iv-emp-chip"
+                                                :title="`${emp.designation} · ${emp.department}`"
+                                            >
+                                                <span class="iv-emp-dot">{{ (emp.name || 'E').slice(0, 1).toUpperCase() }}</span>
+                                                <span>{{ emp.name }}</span>
+                                                <span v-if="emp.role === 'lead'" class="iv-lead-tag">Lead</span>
+                                            </span>
+                                        </div>
+                                        <span v-else-if="(iv.interviewers || []).length > 0" class="small">{{ iv.interviewers.join(', ') }}</span>
+                                        <span v-else class="small muted">No panel assigned</span>
                                     </td>
                                     <td class="small">
                                         {{ iv.scheduled_at }}
+                                        <div v-if="iv.location" class="muted">{{ iv.location }}</div>
                                         <div v-if="iv.meeting_link"><a :href="iv.meeting_link" target="_blank" class="link">Join Video Link</a></div>
                                     </td>
                                     <td>
@@ -709,7 +824,12 @@ onMounted(loadWorkspace);
 
                     <div class="panel">
                         <div class="panel-head">
-                            <h2>Offers &amp; Multi-Design PDF Letters ({{ data.offers.length }})</h2>
+                            <div style="display: flex; align-items: center; gap: 9px;">
+                                <span class="ap-icon-badge sm">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
+                                </span>
+                                <h2>Offers &amp; Multi-Design PDF Letters ({{ data.offers.length }})</h2>
+                            </div>
                         </div>
                         <div v-if="data.offers.length === 0" class="empty">No offers created yet.</div>
                         <table v-else class="hr-table">
@@ -924,14 +1044,111 @@ onMounted(loadWorkspace);
 
         <!-- Schedule Interview Modal -->
         <div v-if="interviewModal" class="modal-bg" @click.self="interviewModal = null">
-            <div class="modal-box">
-                <h3>Schedule Interview — {{ interviewModal.name }}</h3>
-                <form class="hrx-stack" style="gap: 10px;" @submit.prevent="confirmScheduleInterview">
-                    <label>Round Name<input v-model="interviewForm.round_name" required /></label>
-                    <label>Date &amp; Time (IST)<input v-model="interviewForm.scheduled_at" required /></label>
-                    <label>Meeting Link<input v-model="interviewForm.meeting_link" /></label>
+            <div class="modal-box modal-box-lg">
+                <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 14px;">
+                    <span class="ap-icon-badge sm blue">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    </span>
+                    <h3 style="margin: 0;">Schedule Interview{{ interviewModal.name && interviewModal.name !== 'Select Candidate' ? ' — ' + interviewModal.name : '' }}</h3>
+                </div>
+                <form class="hrx-stack" style="gap: 12px;" @submit.prevent="confirmScheduleInterview">
+                    <label v-if="!interviewModal.id">
+                        Candidate Application
+                        <select v-model="interviewForm.application_id" required>
+                            <option value="" disabled>Select candidate application...</option>
+                            <option v-for="a in data.applications" :key="a.id" :value="a.id">
+                                {{ a.name }} — {{ a.job_title }} ({{ a.stage }})
+                            </option>
+                        </select>
+                    </label>
+
+                    <div>
+                        <div class="modal-field-lbl">Interview Round Type (HR decides round)</div>
+                        <div class="round-type-grid">
+                            <button
+                                v-for="rt in INTERVIEW_ROUND_TYPES"
+                                :key="rt.key"
+                                type="button"
+                                class="rt-btn"
+                                :class="[{ active: interviewForm.round_type === rt.key }, 'rt-' + rt.color]"
+                                @click="selectRoundType(rt.key)"
+                            >
+                                {{ rt.label }}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="modal-two-col">
+                        <label>
+                            Round Name
+                            <input v-model="interviewForm.round_name" required />
+                        </label>
+                        <label>
+                            Date &amp; Time (IST)
+                            <input v-model="interviewForm.scheduled_at" required placeholder="YYYY-MM-DD HH:MM:SS" />
+                        </label>
+                    </div>
+
+                    <div class="modal-two-col">
+                        <label v-if="interviewForm.round_type === 'f2f_round'">
+                            Office / Interview Location
+                            <input v-model="interviewForm.location" placeholder="e.g. Bengaluru HQ - Room 2" />
+                        </label>
+                        <label v-else>
+                            Meeting / AI Room Link
+                            <input v-model="interviewForm.meeting_link" placeholder="https://meet.google.com/..." />
+                        </label>
+                        <label>
+                            Duration (Minutes)
+                            <input v-model.number="interviewForm.duration_minutes" type="number" min="15" max="240" />
+                        </label>
+                    </div>
+
+                    <!-- In-House Employee Interviewers Picker -->
+                    <div class="iv-picker-box">
+                        <div class="iv-picker-head">
+                            <div>
+                                <div class="modal-field-lbl" style="margin: 0;">In-House Employee Interviewers ({{ interviewForm.interviewer_ids.length }} selected)</div>
+                                <div class="small muted">First selected employee is assigned as Lead Interviewer; additional attendees join as Panel.</div>
+                            </div>
+                        </div>
+                        <input
+                            v-model="interviewerSearch"
+                            type="text"
+                            class="iv-picker-search"
+                            placeholder="Search company employees by name, role, or department..."
+                        />
+                        <div class="iv-picker-list">
+                            <div v-if="filteredInterviewers.length === 0" class="small muted" style="padding: 8px;">No matching in-house employees found.</div>
+                            <label
+                                v-for="emp in filteredInterviewers"
+                                :key="emp.id"
+                                class="iv-picker-row"
+                                :class="{ selected: interviewForm.interviewer_ids.includes(emp.id) }"
+                            >
+                                <input
+                                    type="checkbox"
+                                    :checked="interviewForm.interviewer_ids.includes(emp.id)"
+                                    @change="toggleInterviewer(emp.id)"
+                                />
+                                <div class="iv-picker-info">
+                                    <strong>{{ emp.name }}</strong>
+                                    <span class="small muted">{{ emp.designation }} · {{ emp.department }}</span>
+                                </div>
+                                <span
+                                    v-if="interviewForm.interviewer_ids[0] === emp.id"
+                                    class="iv-lead-tag"
+                                >Lead</span>
+                                <span
+                                    v-else-if="interviewForm.interviewer_ids.includes(emp.id)"
+                                    class="iv-panel-tag"
+                                >Panel</span>
+                            </label>
+                        </div>
+                    </div>
+
                     <div class="btn-row">
-                        <button type="submit" class="btn-primary" :disabled="busy">Confirm Schedule</button>
+                        <button type="submit" class="btn-primary" :disabled="busy || interviewForm.interviewer_ids.length === 0">Confirm Schedule</button>
                         <button type="button" class="btn-outline-sm" @click="interviewModal = null">Cancel</button>
                     </div>
                 </form>
@@ -1127,11 +1344,43 @@ onMounted(loadWorkspace);
 .link { color: #2563eb; font-weight: 600; text-decoration: underline; }
 
 /* Modals */
-.modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.5); display: flex; align-items: center; justify-content: center; z-index: 999; padding: 16px; }
-.modal-box { background: #fff; border-radius: 14px; padding: 22px; width: 100%; max-width: 440px; box-shadow: 0 25px 50px rgba(0,0,0,0.2); }
+.modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.5); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 999; padding: 16px; }
+.modal-box { background: #fff; border-radius: 14px; padding: 22px; width: 100%; max-width: 440px; max-height: 92vh; overflow-y: auto; box-shadow: 0 25px 50px rgba(0,0,0,0.2); animation: apRiseIn 220ms ease both; }
+.modal-box.modal-box-lg { max-width: 600px; }
 .modal-box h3 { margin: 0 0 14px; font-family: 'Outfit', sans-serif; }
 .modal-box label { display: grid; gap: 5px; font-size: 12px; font-weight: 600; }
-.modal-box input { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; }
+.modal-box input, .modal-box select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff; font-size: 13px; }
+.modal-field-lbl { font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 6px; }
+.modal-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 560px) { .modal-two-col { grid-template-columns: 1fr; } }
+
+/* Interview Round Type Badges & Picker */
+.round-type-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.rt-btn { border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; padding: 8px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; text-align: center; transition: all 150ms ease; }
+.rt-btn:hover { border-color: #059669; background: #ecfdf5; color: #065f46; transform: translateY(-1px); }
+.rt-btn.active { border-color: #059669; background: #059669; color: #fff; box-shadow: 0 4px 10px -4px rgba(5, 150, 105, 0.5); }
+.round-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
+.round-pill.rt-violet { background: #f3e8ff; color: #6d28d9; }
+.round-pill.rt-amber { background: #fef3c7; color: #b45309; }
+.round-pill.rt-blue { background: #dbeafe; color: #1d4ed8; }
+.round-pill.rt-teal { background: #ccfbf1; color: #0f766e; }
+.round-pill.rt-emerald { background: #d1fae5; color: #065f46; }
+.round-pill.rt-slate { background: #e2e8f0; color: #334155; }
+
+/* In-House Interviewer Multi-Select & Table Chips */
+.iv-picker-box { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; background: #f8fafc; display: flex; flex-direction: column; gap: 8px; }
+.iv-picker-search { width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 12.5px; background: #fff; }
+.iv-picker-list { max-height: 168px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+.iv-picker-row { display: flex !important; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 8px; background: #fff; border: 1px solid #e2e8f0; cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; }
+.iv-picker-row:hover { border-color: #059669; }
+.iv-picker-row.selected { border-color: #059669; background: #ecfdf5; }
+.iv-picker-row input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: #059669; }
+.iv-picker-info { flex: 1; display: flex; flex-direction: column; line-height: 1.3; }
+.iv-panel-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.iv-emp-chip { display: inline-flex; align-items: center; gap: 5px; background: #f1f5f9; border: 1px solid #e2e8f0; padding: 2px 7px 2px 3px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: #1e293b; }
+.iv-emp-dot { width: 18px; height: 18px; border-radius: 999px; background: #059669; color: #fff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.iv-lead-tag { background: #059669; color: #fff; font-size: 9.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
+.iv-panel-tag { background: #e2e8f0; color: #334155; font-size: 9.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
 
 /* Global Blocking Demo Expired Overlay */
 .demo-expired-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center; padding: 20px; }

@@ -11,10 +11,20 @@ class HrInterview extends Model
 {
     use HasUuids;
 
+    public const ROUND_TYPES = [
+        'ai_round' => 'AI-Round',
+        'f2f_round' => 'F2F-Round',
+        'virtual_round' => 'Virtual Round',
+        'managerial_round' => 'Managerial-Round',
+        'hr_round' => 'HR-Round',
+        'technical_round' => 'Technical-Round',
+    ];
+
     protected $fillable = [
         'organization_id',
         'application_id',
         'round_name',
+        'round_type',
         'round_number',
         'mode',
         'meeting_link',
@@ -26,6 +36,11 @@ class HrInterview extends Model
         'outcome',
         'created_by',
     ];
+
+    public static function roundTypeLabel(?string $type): string
+    {
+        return self::ROUND_TYPES[$type ?? ''] ?? 'Technical-Round';
+    }
 
     protected function casts(): array
     {

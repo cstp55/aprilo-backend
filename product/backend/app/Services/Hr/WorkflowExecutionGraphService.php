@@ -2,7 +2,9 @@
 
 namespace App\Services\Hr;
 
+use App\Models\HrApplication;
 use App\Models\HrCandidate;
+use App\Models\HrInterview;
 use App\Models\HrWorkflowCandidateState;
 use App\Models\HrWorkflowDefinition;
 use App\Models\HrWorkflowExecution;
@@ -15,6 +17,9 @@ use Illuminate\Support\Str;
 
 class WorkflowExecutionGraphService
 {
+    public function __construct(
+        private readonly InterviewService $interviewService
+    ) {}
     public function ensureDefaultPlugins(): void
     {
         if (HrWorkflowPlugin::query()->whereNull('organization_id')->exists()) {
@@ -219,6 +224,39 @@ class WorkflowExecutionGraphService
         $holdStatus = $holdCount > 0 ? 'stopped' : 'idle';
         $onboardingStatus = $onboardingCount > 0 ? 'done' : 'idle';
 
+        $interviewCandidates = $byNode->get('interview', collect());
+        $interviewRoundCounts = [];
+        $uniqueInterviewerIds = [];
+        foreach ($interviewCandidates as $ic) {
+            $meta = is_array($ic->interview_meta_json) ? $ic->interview_meta_json : [];
+            $cur = is_array($meta['current_round'] ?? null) ? $meta['current_round'] : null;
+            if ($cur && ! empty($cur['round_type'])) {
+                $rt = (string) $cur['round_type'];
+                $interviewRoundCounts[$rt] = ($interviewRoundCounts[$rt] ?? 0) + 1;
+            }
+            foreach (($cur['interviewers'] ?? []) as $iv) {
+                if (! empty($iv['id'])) {
+                    $uniqueInterviewerIds[$iv['id']] = true;
+                }
+            }
+        }
+
+        $orgEmployees = User::query()
+            ->with(['hrProfile.department'])
+            ->where('organization_id', $orgId)
+            ->orderBy('name')
+            ->get()
+            ->map(fn (User $u) => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'email' => $u->email,
+                'role' => $u->role_slug,
+                'designation' => $u->hrProfile?->designation ?? 'Team Member',
+                'department' => $u->hrProfile?->department?->name ?? 'General',
+            ])
+            ->values()
+            ->all();
+
         $attachedPlugins = $availablePlugins
             ->whereIn('plugin_key', $attachedKeys)
             ->values()
@@ -308,15 +346,18 @@ class WorkflowExecutionGraphService
                 'key' => 'interview',
                 'order' => 5,
                 'title' => 'Interview Evaluation',
-                'subtitle' => 'Panel assessment → Success or Reject',
+                'subtitle' => 'In-house panel & round types (AI, F2F, Virtual, Tech, Mgr, HR)',
                 'type' => 'interview',
                 'owner' => 'hiring_manager',
                 'status' => $interviewStatus,
                 'count' => $interviewCount,
                 'x' => 400,
                 'y' => 375,
-                'width' => 265,
-                'meta' => [],
+                'width' => 285,
+                'meta' => [
+                    'by_round_type' => $interviewRoundCounts,
+                    'assigned_interviewers_count' => count($uniqueInterviewerIds),
+                ],
             ],
             [
                 'key' => 'rejected',
@@ -409,6 +450,8 @@ class WorkflowExecutionGraphService
             'candidates_by_node' => $byNode->map(fn (Collection $items) => $items->values()->all())->all(),
             'all_candidates' => $candidates->values()->all(),
             'available_plugins' => $availablePlugins->values()->all(),
+            'organization_employees' => $orgEmployees,
+            'interview_round_types' => HrInterview::ROUND_TYPES,
             'steps_log' => $stepsLog->values()->all(),
             'summary' => [
                 'total_candidates' => $totalCandidates,
@@ -562,6 +605,7 @@ class WorkflowExecutionGraphService
             'mark_no_reply_call' => ['node' => 'outreach_wait', 'status' => 'no_reply_call', 'default_note' => 'No reply from candidate — queued for direct phone call follow-up.'],
             'send_follow_up' => ['node' => 'outreach_wait', 'status' => 'follow_up_sent', 'default_note' => 'Follow-up enquiry email sent to candidate.'],
             'move_to_interview' => ['node' => 'interview', 'status' => 'interview_scheduled', 'default_note' => 'Candidate replied / advanced to Interview stage.'],
+            'schedule_interview_round' => ['node' => 'interview', 'status' => 'interview_scheduled', 'default_note' => 'Interview round scheduled with in-house panel.'],
             'interview_pass' => ['node' => 'offer', 'status' => 'offer_pending', 'default_note' => 'Interview succeeded — moved to Offer Letter Pending.'],
             'interview_reject' => ['node' => 'rejected', 'status' => 'interview_rejected', 'default_note' => 'Candidate rejected after interview evaluation.'],
             'offer_release' => ['node' => 'offer', 'status' => 'offer_released', 'default_note' => 'Offer letter released to candidate. Waiting for acceptance.'],
@@ -577,6 +621,71 @@ class WorkflowExecutionGraphService
 
         $target = $map[$action];
         $fromNode = $state->current_node_key;
+
+        // Build interview round & in-house interviewer metadata when moving to or scheduling an interview round
+        $interviewMeta = is_array($state->interview_meta_json) ? $state->interview_meta_json : [];
+        $scheduledRoundEntry = null;
+        if (in_array($action, ['move_to_interview', 'schedule_interview_round'], true)) {
+            $roundType = array_key_exists((string) ($payload['round_type'] ?? ''), HrInterview::ROUND_TYPES)
+                ? (string) $payload['round_type']
+                : 'technical_round';
+            $roundTypeLabel = HrInterview::roundTypeLabel($roundType);
+            $existingRounds = is_array($interviewMeta['rounds'] ?? null) ? $interviewMeta['rounds'] : [];
+            $roundNumber = count($existingRounds) + 1;
+            $roundName = trim((string) ($payload['round_name'] ?? '')) ?: ($roundTypeLabel . ' #' . $roundNumber);
+            $scheduledAt = ! empty($payload['scheduled_at']) ? (string) $payload['scheduled_at'] : now()->addDay()->setTime(11, 0)->format('Y-m-d H:i:s');
+            $meetingLink = ! empty($payload['meeting_link']) ? trim((string) $payload['meeting_link']) : null;
+            $location = ! empty($payload['location']) ? trim((string) $payload['location']) : null;
+
+            $interviewerIds = array_values(array_unique(array_filter((array) ($payload['interviewer_ids'] ?? []))));
+            $interviewerUsersById = ! empty($interviewerIds)
+                ? User::query()
+                    ->with(['hrProfile.department'])
+                    ->where('organization_id', $state->organization_id)
+                    ->whereIn('id', $interviewerIds)
+                    ->get()
+                    ->keyBy('id')
+                : collect();
+
+            $orderedUsers = collect($interviewerIds)
+                ->map(fn ($id) => $interviewerUsersById->get($id))
+                ->filter()
+                ->values();
+
+            $interviewersFormatted = $orderedUsers->map(fn (User $u, int $idx) => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'email' => $u->email,
+                'designation' => $u->hrProfile?->designation ?? 'Team Member',
+                'department' => $u->hrProfile?->department?->name ?? 'General',
+                'role' => $idx === 0 ? 'lead' : 'panel',
+            ])->all();
+
+            $scheduledRoundEntry = [
+                'round_number' => $roundNumber,
+                'round_type' => $roundType,
+                'round_type_label' => $roundTypeLabel,
+                'round_name' => $roundName,
+                'scheduled_at' => $scheduledAt,
+                'meeting_link' => $meetingLink,
+                'location' => $location,
+                'interviewers' => $interviewersFormatted,
+                'scheduled_by' => $actor->name,
+                'scheduled_at_iso' => now()->toIso8601String(),
+            ];
+
+            $existingRounds[] = $scheduledRoundEntry;
+            $interviewMeta = [
+                'current_round' => $scheduledRoundEntry,
+                'rounds' => $existingRounds,
+            ];
+
+            if ($note === '') {
+                $panelNames = collect($interviewersFormatted)->pluck('name')->implode(', ');
+                $note = "Scheduled {$roundName} ({$roundTypeLabel})" . ($panelNames !== '' ? " · Panel: {$panelNames}" : '');
+            }
+        }
+
         $history = is_array($state->history_json) ? $state->history_json : [];
         $history[] = [
             'from_node' => $fromNode,
@@ -588,13 +697,38 @@ class WorkflowExecutionGraphService
             'at' => now()->toIso8601String(),
         ];
 
-        return DB::transaction(function () use ($state, $action, $target, $note, $history, $actor): HrWorkflowCandidateState {
+        return DB::transaction(function () use ($state, $action, $target, $note, $history, $actor, $interviewMeta, $scheduledRoundEntry): HrWorkflowCandidateState {
             $updates = [
                 'current_node_key' => $target['node'],
                 'node_status' => $target['status'],
                 'history_json' => $history,
                 'notes' => $note !== '' ? $note : $state->notes,
             ];
+
+            if ($scheduledRoundEntry !== null) {
+                $updates['interview_meta_json'] = $interviewMeta;
+
+                // Sync to real HrInterview table if candidate has an HrApplication
+                if ($state->candidate_id) {
+                    $app = HrApplication::query()
+                        ->where('organization_id', $state->organization_id)
+                        ->where('candidate_id', $state->candidate_id)
+                        ->latest()
+                        ->first();
+
+                    if ($app) {
+                        $this->interviewService->schedule($app, [
+                            'round_name' => $scheduledRoundEntry['round_name'],
+                            'round_type' => $scheduledRoundEntry['round_type'],
+                            'round_number' => $scheduledRoundEntry['round_number'],
+                            'scheduled_at' => $scheduledRoundEntry['scheduled_at'],
+                            'meeting_link' => $scheduledRoundEntry['meeting_link'],
+                            'location' => $scheduledRoundEntry['location'],
+                            'interviewer_ids' => collect($scheduledRoundEntry['interviewers'])->pluck('id')->all(),
+                        ], $actor);
+                    }
+                }
+            }
 
             if (in_array($action, ['shortlist_and_email', 'send_follow_up', 'mark_no_reply_call', 'offer_release'], true)) {
                 $updates['last_contacted_at'] = now();

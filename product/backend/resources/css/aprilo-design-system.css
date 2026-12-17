@@ -1069,7 +1069,186 @@ tbody tr:hover td { background: #fafcfa; }
     .ap-dock-item { width: 36px; height: 36px; flex-shrink: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .ap-dock-item:hover, .ap-kpi-card:hover { transform: none !important; }
+    .ap-dock-item:hover,
+    .ap-kpi-card:hover,
+    .kpi-card:hover,
+    .panel:hover,
+    .card:hover,
+    .summary-item:hover,
+    .job-link-item:hover {
+        transform: none !important;
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+/* ---------------- CONSISTENT MICRO-ANIMATIONS & POINTER-AWARE INTERACTION SYSTEM ---------------- */
+/* GPU-only transform/opacity transitions — zero JS blocking, zero page-load overhead */
+
+@keyframes apRiseIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes apBarGrowY {
+    from { transform: scaleY(0); opacity: 0.35; }
+    to { transform: scaleY(1); opacity: 1; }
+}
+
+@keyframes apBarGrowX {
+    from { transform: scaleX(0); opacity: 0.4; }
+    to { transform: scaleX(1); opacity: 1; }
+}
+
+@keyframes apDonutReveal {
+    from { opacity: 0; transform: rotate(-110deg) scale(0.92); }
+    to { opacity: 1; transform: rotate(-90deg) scale(1); }
+}
+
+@keyframes apPulseDot {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(22, 167, 101, 0.42); }
+    50% { box-shadow: 0 0 0 5px rgba(22, 167, 101, 0); }
+}
+
+/* Shared interactive surface feel across Blade & Vue 3 modules */
+.ap-kpi-card,
+.kpi-card,
+.panel,
+.card,
+.ap-card {
+    position: relative;
+    transition:
+        transform 200ms var(--ease),
+        border-color 200ms var(--ease),
+        box-shadow 220ms var(--ease),
+        background-color 180ms var(--ease);
+}
+
+/* Subtle cursor-tracking ambient radial spotlight on hover */
+.ap-kpi-card::after,
+.kpi-card::after,
+.panel::after,
+.ap-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(
+        260px circle at var(--ap-mx, 50%) var(--ap-my, 50%),
+        rgba(22, 167, 101, 0.085),
+        transparent 68%
+    );
+    transition: opacity 220ms var(--ease);
+    z-index: 1;
+}
+
+.ap-kpi-card:hover::after,
+.kpi-card:hover::after,
+.panel:hover::after,
+.ap-card:hover::after {
+    opacity: 1;
+}
+
+.ap-kpi-card:hover,
+.kpi-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(22, 167, 101, 0.48);
+    box-shadow: 0 10px 24px -12px rgba(8, 125, 74, 0.24), 0 2px 6px rgba(23, 42, 53, 0.05);
+}
+
+.panel:hover,
+.ap-card:hover,
+.card:hover {
+    border-color: rgba(22, 167, 101, 0.32);
+    box-shadow: 0 10px 26px -14px rgba(23, 42, 53, 0.14), 0 2px 8px rgba(22, 167, 101, 0.06);
+}
+
+/* Interactive row / list items */
+.summary-item,
+.job-link-item,
+.ap-list-item {
+    transition: transform 180ms var(--ease), border-color 180ms var(--ease), background-color 180ms var(--ease), box-shadow 180ms var(--ease);
+}
+.summary-item:hover,
+.job-link-item:hover,
+.ap-list-item:hover {
+    transform: translateX(3px);
+    border-color: rgba(22, 167, 101, 0.36);
+    background-color: #f4fbf7;
+    box-shadow: 0 4px 12px -8px rgba(8, 125, 74, 0.22);
+}
+
+/* Sidebar nav micro-nudge */
+.ap-nav-item:hover .ap-nav-icon {
+    transform: scale(1.1);
+    color: var(--aprilo-green);
+}
+.ap-nav-icon {
+    transition: transform 180ms var(--ease), color 160ms var(--ease);
+}
+
+/* Buttons & interactive tabs */
+.btn-primary,
+.btn-outline,
+.hrx-tab {
+    transition: transform 160ms var(--ease), box-shadow 180ms var(--ease), background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease);
+}
+.btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px -6px rgba(8, 125, 74, 0.45);
+}
+.btn-outline:hover:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: rgba(22, 167, 101, 0.5);
+    color: var(--aprilo-green-deep);
+}
+.hrx-tab:hover:not(.active) {
+    transform: translateY(-1px);
+    border-color: rgba(22, 167, 101, 0.42);
+    background: var(--aprilo-green-soft);
+    color: var(--aprilo-green-deep);
+}
+
+/* Consistent icon badge primitive for KPI cards & section headers */
+.ap-icon-badge {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: var(--aprilo-green-soft);
+    color: var(--aprilo-green-deep);
+    transition: transform 200ms var(--ease), background-color 200ms var(--ease), color 200ms var(--ease);
+}
+.ap-icon-badge.sm {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+}
+.ap-icon-badge.blue { background: #eff6ff; color: #1d4ed8; }
+.ap-icon-badge.amber { background: #fef5e7; color: #b45309; }
+.ap-icon-badge.violet { background: #f5f3ff; color: #6d28d9; }
+.ap-icon-badge.teal { background: #f0fdfa; color: #0f766e; }
+.ap-icon-badge.rose { background: #fff1f2; color: #be123c; }
+.ap-icon-badge.slate { background: #f1f5f9; color: #334155; }
+
+.kpi-card:hover .ap-icon-badge,
+.ap-kpi-card:hover .ap-icon-badge,
+.panel:hover .ap-icon-badge {
+    transform: scale(1.08) rotate(-3deg);
+}
+
+.ap-live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--aprilo-green);
+    display: inline-block;
+    animation: apPulseDot 2.2s ease-in-out infinite;
 }
 
 /* ---------------- MOBILE RESPONSIVE ---------------- */
