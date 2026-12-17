@@ -26,6 +26,12 @@ class HrCandidate extends Model
         'name',
         'email',
         'normalized_email',
+        'portal_password',
+        'portal_must_change_password',
+        'portal_password_generated_at',
+        'portal_reset_token',
+        'portal_reset_expires_at',
+        'portal_last_login_at',
         'phone',
         'normalized_phone',
         'location',
@@ -48,6 +54,11 @@ class HrCandidate extends Model
         'notes',
     ];
 
+    protected $hidden = [
+        'portal_password',
+        'portal_reset_token',
+    ];
+
     protected function casts(): array
     {
         return [
@@ -57,6 +68,10 @@ class HrCandidate extends Model
             'parsed_profile' => 'array',
             'ai_match_score' => 'integer',
             'interview_at' => 'datetime',
+            'portal_must_change_password' => 'boolean',
+            'portal_password_generated_at' => 'datetime',
+            'portal_reset_expires_at' => 'datetime',
+            'portal_last_login_at' => 'datetime',
         ];
     }
 

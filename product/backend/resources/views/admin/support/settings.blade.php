@@ -83,11 +83,31 @@
             </div>
         </div>
 
-        <!-- Main Grid Layout -->
-        <div style="display: grid; grid-template-columns: 1fr 340px; gap: 24px; align-items: start; margin-top: 16px;">
-            
-            <!-- Left Column: Forms & Settings -->
-            <div style="display: flex; flex-direction: column; gap: 24px; min-width: 0;">
+        <!-- Horizontal Segmented Support Settings Tabs (Zero Scroll Bloat) -->
+        <div style="margin-top: 16px;">
+            <nav class="ap-org-tabs" role="tablist" aria-label="Support settings sections">
+                <button type="button" class="ap-org-tab active" data-sup-tab="branding" style="border: 0; background: transparent; cursor: pointer;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10"/></svg>
+                    <span>Portal &amp; Branding</span>
+                </button>
+                <button type="button" class="ap-org-tab" data-sup-tab="categories" style="border: 0; background: transparent; cursor: pointer;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/></svg>
+                    <span>Categories &amp; Departments ({{ $categories->count() }})</span>
+                </button>
+                <button type="button" class="ap-org-tab" data-sup-tab="sla" style="border: 0; background: transparent; cursor: pointer;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                    <span>SLA Priority Targets</span>
+                </button>
+                <button type="button" class="ap-org-tab" data-sup-tab="workspace" style="border: 0; background: transparent; cursor: pointer;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+                    <span>Workspace &amp; Channels</span>
+                </button>
+            </nav>
+        </div>
+
+        <!-- Tabbed Content Panes (Consistent apTabReveal animation) -->
+        <div style="margin-top: 16px;">
+            <div class="ap-tab-pane" id="sup-pane-branding" style="display: flex; flex-direction: column; gap: 18px;">
                 
                 <!-- CARD 1: Public URL & Customer Access -->
                 <div class="card" style="background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 24px;">
@@ -217,7 +237,9 @@
 
                     <button type="submit" class="button" style="width: 100%;">Save Portal Branding & Access Settings</button>
                 </form>
+            </div>
 
+            <div class="ap-tab-pane" id="sup-pane-categories" style="display: none;">
                 <!-- CARD 3: Support Categories & Departments -->
                 <div class="card" style="background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 24px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
@@ -286,7 +308,9 @@
                         </table>
                     </div>
                 </div>
+            </div>
 
+            <div class="ap-tab-pane" id="sup-pane-sla" style="display: none;">
                 <!-- CARD 4: SLA Targets -->
                 <form class="card" method="POST" action="{{ route('admin.support.settings.update') }}" style="background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 24px;">
                     @csrf
@@ -360,8 +384,8 @@
                 </form>
             </div>
 
-            <!-- Right Column: Sidebar & Workspace Shortcuts -->
-            <div>
+            <div class="ap-tab-pane" id="sup-pane-workspace" style="display: none;">
+            <div class="grid-3">
                 <!-- Dedicated App Card -->
                 <div class="card" style="background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 20px;">
                     <div style="font-size: 12px; font-weight: 800; text-transform: uppercase; color: var(--green); letter-spacing: 0.08em; margin-bottom: 6px;">Dedicated Frontend App</div>
@@ -415,6 +439,7 @@
                         </div>
                     </div>
                 </div>
+            </div>
             </div>
         </div>
 
@@ -472,6 +497,17 @@
     @endif
 
     <script>
+        document.querySelectorAll('[data-sup-tab]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const key = btn.getAttribute('data-sup-tab');
+                document.querySelectorAll('[data-sup-tab]').forEach((b) => b.classList.remove('active'));
+                btn.classList.add('active');
+                document.querySelectorAll('.ap-tab-pane').forEach((p) => { p.style.display = 'none'; });
+                const pane = document.getElementById('sup-pane-' + key);
+                if (pane) pane.style.display = key === 'branding' ? 'flex' : 'block';
+            });
+        });
+
         function copyPortalUrl() {
             const input = document.getElementById('publicPortalUrlInput');
             if (!input) return;

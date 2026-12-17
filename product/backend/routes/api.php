@@ -305,13 +305,25 @@ Route::prefix('v1/hr')->middleware('auth:sanctum')->group(function (): void {
     Route::post('/sources/{sourceConnection}/test', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'test'])
         ->middleware('permission:hr.jobs.create,hr.candidates.manage');
 
-    // Workflow Studio (Multi-Pipeline Builder) & Big-Data Employee Directory
+    // Workflow Studio (Multi-Pipeline Visual Node Builder & SuperAdmin Plugins) & Big-Data Employee Directory
     Route::get('/workflows-studio', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'index'])
         ->middleware('permission:hr.dashboard.view,hr.jobs.view');
     Route::post('/workflows-studio', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'store'])
         ->middleware('permission:hr.jobs.create,hr.clients.manage');
+    Route::get('/workflows-studio/plugins', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'listPlugins'])
+        ->middleware('permission:hr.dashboard.view,hr.jobs.view');
+    Route::post('/workflows-studio/plugins', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'storePlugin'])
+        ->middleware('permission:hr.jobs.create,hr.dashboard.view');
     Route::put('/workflows-studio/{workflow}', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'update'])
         ->middleware('permission:hr.jobs.create,hr.clients.manage');
+    Route::get('/workflows-studio/{workflow}/graph', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'graph'])
+        ->middleware('permission:hr.dashboard.view,hr.jobs.view');
+    Route::post('/workflows-studio/{workflow}/sync', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'sync'])
+        ->middleware('permission:hr.jobs.create,hr.candidates.manage,hr.dashboard.view');
+    Route::put('/workflows-studio/{workflow}/plugins', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'updatePlugins'])
+        ->middleware('permission:hr.jobs.create,hr.dashboard.view');
+    Route::post('/workflows-studio/{workflow}/candidates/{candidateState}/transition', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'transitionCandidate'])
+        ->middleware('permission:hr.candidates.manage,hr.applications.manage,hr.dashboard.view');
     Route::get('/employees-directory', [\App\Http\Controllers\Api\V1\Hr\EmployeeDirectoryController::class, 'index'])
         ->middleware('permission:hr.dashboard.view,employee.validate');
 
@@ -368,6 +380,30 @@ Route::prefix('v1/hr')->middleware('auth:sanctum')->group(function (): void {
         ->middleware('permission:hr.candidates.manage,hr.dashboard.view');
     Route::post('/copilot', [\App\Http\Controllers\Api\V1\Hr\HrCopilotController::class, 'ask'])
         ->middleware('permission:hr.dashboard.view,employee.validate');
+
+    // Payroll, Payslips, Extra Expenses, Holiday Calendar & Insurance Onboarding
+    Route::get('/payroll-benefits', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'index'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/payslips', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'storePayslip'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/payslips/{payslip}/approve', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'approvePayslip'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/payslips/{payslip}/release', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'releasePayslip'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/expenses', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'storeExpense'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/expenses/{expense}/decide', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'decideExpense'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/holidays', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'storeHoliday'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::delete('/holidays/{holiday}', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'deleteHoliday'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/insurances', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'storeInsurance'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::patch('/insurances/{insurance}', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'updateInsurance'])
+        ->middleware('permission:hr.dashboard.view,employee.validate');
+    Route::post('/candidates/{candidate}/generate-password', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'generateCandidatePassword'])
+        ->middleware('permission:hr.candidates.manage,hr.dashboard.view');
 });
 
 // Signed Inbound HR Email Webhook (Authenticated by per-tenant cryptographic webhook_secret)
@@ -377,6 +413,10 @@ Route::post('/v1/hr/mail/inbound/{webhookSecret}', [\App\Http\Controllers\Api\V1
 // Public Tokenized Digital Agreement Signature Endpoint
 Route::post('/v1/hr/public/onboarding/sign/{token}', [\App\Http\Controllers\Api\V1\Hr\OnboardingAgreementController::class, 'submitPublicSignature'])
     ->middleware('throttle:30,1');
+
+// Public Aprilo HR Demo Request Submission (Surfaced in Super Admin Dashboard)
+Route::post('/v1/hr/public/demo-requests', [\App\Http\Controllers\Api\V1\Hr\PublicHrDemoRequestController::class, 'store'])
+    ->middleware('throttle:20,1');
 
 // Public Career Portal & Tokenized Candidate Offer Endpoints (Rate-Limited, Zero Internal Leakage)
 Route::prefix('v1/hr/public')->group(function (): void {

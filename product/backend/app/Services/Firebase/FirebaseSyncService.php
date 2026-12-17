@@ -37,7 +37,15 @@ class FirebaseSyncService
 
         do {
             $requestUrl = $pageToken ? ($url . '&pageToken=' . urlencode($pageToken)) : $url;
-            $response = Http::withoutVerifying()->timeout(15)->get($requestUrl);
+
+            try {
+                $response = Http::withoutVerifying()->connectTimeout(4)->timeout(8)->get($requestUrl);
+            } catch (\Throwable $e) {
+                Log::warning("FirebaseSyncService: Connection error fetching {$collectionName}", [
+                    'message' => $e->getMessage(),
+                ]);
+                break;
+            }
 
             if (! $response->successful()) {
                 Log::warning("FirebaseSyncService: Failed to fetch {$collectionName}", [

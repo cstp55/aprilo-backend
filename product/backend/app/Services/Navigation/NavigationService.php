@@ -323,6 +323,12 @@ class NavigationService
                 'icon' => 'credit-card',
                 'active' => request()->routeIs('admin.hr.documents') || request()->routeIs('admin.idcards*'),
             ];
+            $hrItems[] = [
+                'title' => 'Payroll, Holidays & Insurance',
+                'route' => 'admin.hr.payroll',
+                'icon' => 'receipt',
+                'active' => request()->routeIs('admin.hr.payroll'),
+            ];
         }
 
         if ($canAccessHr && $user->hasPermission('employee.leaves.manage')) {

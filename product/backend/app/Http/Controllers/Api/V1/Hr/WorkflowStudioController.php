@@ -3,13 +3,20 @@
 namespace App\Http\Controllers\Api\V1\Hr;
 
 use App\Http\Controllers\Controller;
+use App\Models\HrWorkflowCandidateState;
 use App\Models\HrWorkflowDefinition;
+use App\Models\HrWorkflowPlugin;
 use App\Models\Organization;
+use App\Services\Hr\WorkflowExecutionGraphService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class WorkflowStudioController extends Controller
 {
+    public function __construct(
+        private readonly WorkflowExecutionGraphService $graphService
+    ) {}
     public function index(Request $request): JsonResponse
     {
         $org = $request->user()->organization;
@@ -54,8 +61,31 @@ class WorkflowStudioController extends Controller
         $totalAll = (int) $byCategory->sum('total');
         $activeAll = (int) $byCategory->sum('active_count');
 
+        $items = collect($paginated->items());
+        $rowMetrics = $this->graphService->getWorkflowRowMetrics($org->id, $items->pluck('id')->all());
+        $enriched = $items->map(function (HrWorkflowDefinition $wf) use ($rowMetrics): array {
+            $arr = $wf->toArray();
+            $arr['live_metrics'] = $rowMetrics[$wf->id] ?? [
+                'total_candidates' => 0,
+                'done_count' => 0,
+                'running_count' => 0,
+                'pending_count' => 0,
+                'stopped_count' => 0,
+                'live_state' => 'idle',
+            ];
+            $arr['attached_plugins_json'] = is_array($wf->attached_plugins_json) && ! empty($wf->attached_plugins_json)
+                ? $wf->attached_plugins_json
+                : ['internal_db', 'public_web_ai'];
+
+            return $arr;
+        })->values()->all();
+
+        $availablePlugins = $this->graphService->getAvailablePlugins($org->id);
+
         return response()->json([
-            'data' => $paginated->items(),
+            'data' => $enriched,
+            'available_plugins' => $availablePlugins,
+            'actor_can_manage_plugins' => $request->user()->isSuperAdmin() || $request->user()->role_slug === 'owner' || $request->user()->isHrAdmin(),
             'meta' => [
                 'current_page' => $paginated->currentPage(),
                 'last_page' => $paginated->lastPage(),
@@ -153,6 +183,159 @@ class WorkflowStudioController extends Controller
         $workflow->update($validated);
 
         return response()->json(['data' => $workflow->fresh()]);
+    }
+
+    public function graph(Request $request, HrWorkflowDefinition $workflow): JsonResponse
+    {
+        if ($workflow->organization_id !== $request->user()->organization_id) {
+            abort(403, 'Forbidden: workflow belongs to another organization.');
+        }
+
+        $executionId = $request->query('execution_id');
+
+        return response()->json([
+            'data' => $this->graphService->getGraphPayload($workflow, is_string($executionId) ? $executionId : null),
+        ]);
+    }
+
+    public function sync(Request $request, HrWorkflowDefinition $workflow): JsonResponse
+    {
+        if ($workflow->organization_id !== $request->user()->organization_id) {
+            abort(403, 'Forbidden: workflow belongs to another organization.');
+        }
+
+        $validated = $request->validate([
+            'force_sync' => ['nullable', 'boolean'],
+        ]);
+
+        $result = $this->graphService->syncCandidates(
+            $workflow,
+            $request->user(),
+            (bool) ($validated['force_sync'] ?? false)
+        );
+
+        return response()->json([
+            'sync' => $result,
+            'data' => $this->graphService->getGraphPayload($workflow->fresh(), $result['execution_id']),
+        ]);
+    }
+
+    public function updatePlugins(Request $request, HrWorkflowDefinition $workflow): JsonResponse
+    {
+        if ($workflow->organization_id !== $request->user()->organization_id) {
+            abort(403, 'Forbidden: workflow belongs to another organization.');
+        }
+
+        $validated = $request->validate([
+            'plugin_keys' => ['required', 'array', 'min:1'],
+            'plugin_keys.*' => ['required', 'string', 'max:64'],
+        ]);
+
+        $validKeys = $this->graphService->getAvailablePlugins($workflow->organization_id)
+            ->pluck('plugin_key')
+            ->all();
+
+        $selected = array_values(array_unique(array_intersect($validated['plugin_keys'], $validKeys)));
+        if (empty($selected)) {
+            $selected = ['internal_db'];
+        }
+
+        $workflow->update([
+            'attached_plugins_json' => $selected,
+            'version' => $workflow->version + 1,
+        ]);
+
+        return response()->json([
+            'message' => 'Workflow connector plugins updated.',
+            'data' => $this->graphService->getGraphPayload($workflow->fresh()),
+        ]);
+    }
+
+    public function transitionCandidate(
+        Request $request,
+        HrWorkflowDefinition $workflow,
+        HrWorkflowCandidateState $candidateState
+    ): JsonResponse {
+        if ($workflow->organization_id !== $request->user()->organization_id
+            || $candidateState->organization_id !== $request->user()->organization_id
+            || $candidateState->workflow_definition_id !== $workflow->id) {
+            abort(403, 'Forbidden: candidate state belongs to another workflow or organization.');
+        }
+
+        $validated = $request->validate([
+            'action' => [
+                'required',
+                'in:shortlist_and_email,mark_no_reply_call,send_follow_up,move_to_interview,interview_pass,interview_reject,offer_release,offer_hold,offer_accept,reopen_to_approval,resume_offer',
+            ],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $updated = $this->graphService->transitionCandidate(
+            $candidateState,
+            $validated['action'],
+            $request->user(),
+            $validated
+        );
+
+        return response()->json([
+            'candidate' => $updated,
+            'data' => $this->graphService->getGraphPayload($workflow->fresh(), $updated->execution_id),
+        ]);
+    }
+
+    public function listPlugins(Request $request): JsonResponse
+    {
+        $plugins = $this->graphService->getAvailablePlugins($request->user()->organization_id);
+
+        return response()->json(['data' => $plugins]);
+    }
+
+    public function storePlugin(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user->isSuperAdmin() && $user->role_slug !== 'owner' && ! $user->isHrAdmin()) {
+            abort(403, 'Only SuperAdmin or Organization Admin can register workflow plugins.');
+        }
+
+        $validated = $request->validate([
+            'display_name' => ['required', 'string', 'max:120'],
+            'plugin_key' => ['nullable', 'string', 'max:64'],
+            'category' => ['required', 'in:sourcing,enrichment,outreach,assessment,custom'],
+            'provider_type' => ['required', 'in:internal_db,public_web,job_portal,api,webhook'],
+            'description' => ['nullable', 'string', 'max:500'],
+            'endpoint_url' => ['nullable', 'url', 'max:255'],
+            'is_global' => ['nullable', 'boolean'],
+        ]);
+
+        $rawKey = (string) (($validated['plugin_key'] ?? '') !== '' ? $validated['plugin_key'] : $validated['display_name']);
+        $key = Str::slug($rawKey, '_');
+        if ($key === '') {
+            $key = 'plugin_' . Str::lower(Str::random(6));
+        }
+
+        $orgId = ($user->isSuperAdmin() && (bool) ($validated['is_global'] ?? true))
+            ? null
+            : $user->organization_id;
+
+        $plugin = HrWorkflowPlugin::query()->updateOrCreate(
+            ['organization_id' => $orgId, 'plugin_key' => $key],
+            [
+                'display_name' => trim($validated['display_name']),
+                'category' => $validated['category'],
+                'provider_type' => $validated['provider_type'],
+                'description' => $validated['description'] ?? null,
+                'endpoint_url' => $validated['endpoint_url'] ?? null,
+                'is_active' => true,
+                'is_system' => false,
+                'created_by' => $user->id,
+            ]
+        );
+
+        return response()->json([
+            'message' => "Plugin '{$plugin->display_name}' registered and available in all workflow canvases.",
+            'data' => $plugin,
+            'available_plugins' => $this->graphService->getAvailablePlugins($user->organization_id),
+        ], 201);
     }
 
     private function ensureStarterWorkflows(Organization $org, string $userId): void

@@ -236,4 +236,30 @@ class HrWorkplaceOperationsAndSettingsTest extends TestCase
         $this->assertNotEmpty($signRes->json('data.document_hash'));
         $this->assertTrue((bool) $agreementItem->fresh()->is_completed);
     }
+
+    public function test_public_hr_demo_request_persists_and_displays_on_super_admin_dashboard(): void
+    {
+        $res = $this->postJson('/api/v1/hr/public/demo-requests', [
+            'full_name' => 'Rajesh Kumar',
+            'work_email' => 'rajesh@acme.example',
+            'phone' => '+91-9876543210',
+            'organization' => 'Acme Technologies Pvt Ltd',
+            'demo_datetime' => '2026-12-10T15:30',
+        ])->assertCreated();
+
+        $res->assertJsonPath('data.organization_name', 'Acme Technologies Pvt Ltd');
+        $this->assertDatabaseHas('hr_demo_requests', [
+            'work_email' => 'rajesh@acme.example',
+            'organization_name' => 'Acme Technologies Pvt Ltd',
+            'status' => 'new',
+        ]);
+
+        // Super Admin sees the HR Demo Request right on their dashboard
+        $this->actingAs($this->superAdmin)
+            ->get('/admin/super/dashboard')
+            ->assertOk()
+            ->assertSee('Aprilo HR Demo Requests')
+            ->assertSee('Acme Technologies Pvt Ltd')
+            ->assertSee('Rajesh Kumar');
+    }
 }

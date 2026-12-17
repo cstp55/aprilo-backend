@@ -10,6 +10,7 @@ import ProcurementPanel from './ProcurementPanel.vue';
 import ResourceIntelligencePanel from './ResourceIntelligencePanel.vue';
 import OnboardingPipelinePanel from './OnboardingPipelinePanel.vue';
 import HrMailInboxPanel from './HrMailInboxPanel.vue';
+import PayrollBenefitsPanel from './PayrollBenefitsPanel.vue';
 
 const props = defineProps({
     apiBase: { type: String, required: true },
@@ -100,6 +101,28 @@ const fitCategoryLabel = (cat) => ({
 const restoreRejectedCandidate = async (app) => {
     app.stage = 'screening';
     await changeAppStage(app);
+};
+
+const generateCandidatePortalPassword = async (app) => {
+    const candidateId = app.candidate_id || app.id;
+    busy.value = true;
+    try {
+        const res = await fetch(`${props.apiBase}/candidates/${candidateId}/generate-password`, {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': props.csrfToken },
+            body: JSON.stringify({}),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(payload.message || 'Could not generate candidate password.');
+        const pwd = payload.data?.temporary_password;
+        const email = payload.data?.candidate_email || app.email;
+        try { await navigator.clipboard.writeText(`Email: ${email} | Password: ${pwd}`); } catch {}
+        showToast(`Portal password for ${email}: ${pwd} (copied to clipboard)`);
+    } catch (e) {
+        showToast(e.message, 'error');
+    } finally {
+        busy.value = false;
+    }
 };
 
 // AI Co-Pilot state
@@ -467,6 +490,14 @@ onMounted(loadWorkspace);
                 />
             </section>
 
+            <section v-if="activeTab === 'payroll'" class="hrx-stack">
+                <PayrollBenefitsPanel
+                    :api-base="apiBase"
+                    :csrf-token="csrfToken"
+                    @notify="(n) => showToast(n.text, n.type)"
+                />
+            </section>
+
             <!-- ======================== 1E. ADMIN & WORKPLACE: PROCUREMENT & POs ======================== -->
             <section v-if="activeTab === 'procurement'" class="hrx-stack">
                 <ProcurementPanel
@@ -588,6 +619,7 @@ onMounted(loadWorkspace);
                                                 <button type="button" class="btn-xs outline" :disabled="busy" @click="restoreRejectedCandidate(a)">Restore to Screening</button>
                                             </div>
                                             <div v-else class="btn-row">
+                                                <button type="button" class="btn-xs outline" :disabled="busy" title="Generate Candidate Portal Login Password" @click="generateCandidatePortalPassword(a)">Portal Pass</button>
                                                 <button type="button" class="btn-xs blue" @click="openInterviewModal(a)">Interview</button>
                                                 <button type="button" class="btn-xs dark" @click="openOfferModal(a)">Offer</button>
                                                 <button v-if="a.stage !== 'hired'" type="button" class="btn-xs green" :disabled="busy" @click="hireApp(a)">Hire</button>

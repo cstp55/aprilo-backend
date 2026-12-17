@@ -9,6 +9,7 @@ export default defineConfig({
         laravel({
             input: [
                 'resources/css/app.css',
+                'resources/css/aprilo-design-system.css',
                 'resources/js/app.js',
                 'resources/js/hr/main.js',
             ],

@@ -44,6 +44,7 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
         // Super Admin Platform Routes
         Route::prefix('super')->name('super.')->group(function (): void {
             Route::get('/dashboard', [SuperAdminController::class, 'dashboard'])->name('dashboard');
+            Route::patch('/hr-demo-requests/{demoRequest}', [SuperAdminController::class, 'updateHrDemoRequestStatus'])->name('hr-demo-requests.update');
             Route::get('/organizations', [SuperAdminController::class, 'organizations'])->name('organizations');
             Route::post('/organizations', [SuperAdminController::class, 'storeOrganization'])->name('organizations.store');
             Route::get('/organizations/{organization}', [SuperAdminController::class, 'organizationDetails'])->name('organizations.show');
@@ -189,6 +190,7 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
             Route::get('/documents', [HrAdminController::class, 'dashboard'])->defaults('section', 'studio')->middleware($hrViewMiddleware)->name('documents');
             Route::get('/approvals', [HrAdminController::class, 'dashboard'])->defaults('section', 'approvals')->middleware($hrViewMiddleware)->name('approvals');
             Route::get('/assets', [HrAdminController::class, 'dashboard'])->defaults('section', 'assets')->middleware($hrViewMiddleware)->name('assets');
+            Route::get('/payroll', [HrAdminController::class, 'dashboard'])->defaults('section', 'payroll')->middleware($hrViewMiddleware)->name('payroll');
             Route::get('/procurement', [HrAdminController::class, 'dashboard'])->defaults('section', 'procurement')->middleware($hrViewMiddleware)->name('procurement');
             Route::get('/intelligence', [HrAdminController::class, 'dashboard'])->defaults('section', 'intelligence')->middleware($hrViewMiddleware)->name('intelligence');
             Route::get('/mail', [HrAdminController::class, 'dashboard'])->defaults('section', 'mail')->middleware($hrViewMiddleware)->name('mail');
@@ -259,10 +261,16 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
                 Route::get('/sources', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'index'])->name('sources.index');
                 Route::post('/sources/{sourceConnection}/test', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'test'])->name('sources.test');
 
-                // Workflow Studio & Big-Data Employee Directory APIs
+                // Workflow Studio (Multi-Level Visual Node Canvas & Plugins) & Big-Data Employee Directory APIs
                 Route::get('/workflows-studio', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'index'])->name('workflows-studio.index');
                 Route::post('/workflows-studio', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'store'])->name('workflows-studio.store');
+                Route::get('/workflows-studio/plugins', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'listPlugins'])->name('workflows-studio.plugins.index');
+                Route::post('/workflows-studio/plugins', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'storePlugin'])->name('workflows-studio.plugins.store');
                 Route::put('/workflows-studio/{workflow}', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'update'])->name('workflows-studio.update');
+                Route::get('/workflows-studio/{workflow}/graph', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'graph'])->name('workflows-studio.graph');
+                Route::post('/workflows-studio/{workflow}/sync', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'sync'])->name('workflows-studio.sync');
+                Route::put('/workflows-studio/{workflow}/plugins', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'updatePlugins'])->name('workflows-studio.plugins.update');
+                Route::post('/workflows-studio/{workflow}/candidates/{candidateState}/transition', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'transitionCandidate'])->name('workflows-studio.candidates.transition');
                 Route::get('/employees-directory', [\App\Http\Controllers\Api\V1\Hr\EmployeeDirectoryController::class, 'index'])->name('employees-directory.index');
 
                 // HR Settings, Branding, Roles & Demo Expiry Overlay APIs
@@ -297,6 +305,19 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
                 Route::patch('/mail/messages/{message}', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'updateMessage'])->name('mail.messages.update');
                 Route::post('/mail/messages/{message}/promote-candidate', [\App\Http\Controllers\Api\V1\Hr\HrMailController::class, 'promoteToCandidate'])->name('mail.messages.promote-candidate');
                 Route::post('/copilot', [\App\Http\Controllers\Api\V1\Hr\HrCopilotController::class, 'ask'])->name('copilot.ask');
+
+                // Payroll, Payslips, Extra Expenses, Holiday Calendar & Insurance Onboarding
+                Route::get('/payroll-benefits', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'index'])->name('payroll-benefits.index');
+                Route::post('/payslips', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'storePayslip'])->name('payslips.store');
+                Route::post('/payslips/{payslip}/approve', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'approvePayslip'])->name('payslips.approve');
+                Route::post('/payslips/{payslip}/release', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'releasePayslip'])->name('payslips.release');
+                Route::post('/expenses', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'storeExpense'])->name('expenses.store');
+                Route::post('/expenses/{expense}/decide', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'decideExpense'])->name('expenses.decide');
+                Route::post('/holidays', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'storeHoliday'])->name('holidays.store');
+                Route::delete('/holidays/{holiday}', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'deleteHoliday'])->name('holidays.destroy');
+                Route::post('/insurances', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'storeInsurance'])->name('insurances.store');
+                Route::patch('/insurances/{insurance}', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'updateInsurance'])->name('insurances.update');
+                Route::post('/candidates/{candidate}/generate-password', [\App\Http\Controllers\Api\V1\Hr\HrPayrollBenefitsController::class, 'generateCandidatePassword'])->name('candidates.generate-password');
             });
         });
 
@@ -366,3 +387,37 @@ Route::post('/onboarding/sign/{token}', [\App\Http\Controllers\Api\V1\Hr\Onboard
 // Public Organization Career Portal & Direct Job Posting Pages (Shareable by HR)
 Route::get('/careers/{orgSlug}', [\App\Http\Controllers\Api\V1\Hr\PublicCareerPortalController::class, 'showPublicCareersPage'])->name('hr.public.careers');
 Route::get('/careers/{orgSlug}/{jobSlug}', [\App\Http\Controllers\Api\V1\Hr\PublicCareerPortalController::class, 'showPublicCareersPage'])->name('hr.public.careers.job');
+
+// Organization-Scoped Employee & Candidate Portal (Path: /org/{orgSlug} & /portal/{orgSlug})
+Route::prefix('org/{orgSlug}')->name('org.portal.')->group(function (): void {
+    Route::get('/', [\App\Http\Controllers\Hr\OrgPortalController::class, 'entry'])->name('entry');
+    Route::post('/login', [\App\Http\Controllers\Hr\OrgPortalController::class, 'login'])->name('login');
+    Route::post('/logout', [\App\Http\Controllers\Hr\OrgPortalController::class, 'logout'])->name('logout');
+    Route::get('/app', [\App\Http\Controllers\Hr\OrgPortalController::class, 'app'])->name('app');
+    Route::post('/leaves', [\App\Http\Controllers\Hr\OrgPortalController::class, 'storeLeave'])->name('leaves.store');
+    Route::post('/wfh', [\App\Http\Controllers\Hr\OrgPortalController::class, 'storeWfh'])->name('wfh.store');
+    Route::post('/requests', [\App\Http\Controllers\Hr\OrgPortalController::class, 'storeRequest'])->name('requests.store');
+    Route::post('/expenses', [\App\Http\Controllers\Hr\OrgPortalController::class, 'storeExpense'])->name('expenses.store');
+    Route::post('/assets/{asset}/acknowledge', [\App\Http\Controllers\Hr\OrgPortalController::class, 'acknowledgeAsset'])->name('assets.acknowledge');
+    Route::get('/payslips/{payslip}/print', [\App\Http\Controllers\Hr\OrgPortalController::class, 'printPayslip'])->name('payslips.print');
+
+    // Candidate Portal Email+Password Login, Self-Service Workspace, Update & Reset Password
+    Route::post('/candidate/login', [\App\Http\Controllers\Hr\OrgPortalController::class, 'candidateLogin'])->name('candidate.login');
+    Route::post('/candidate/logout', [\App\Http\Controllers\Hr\OrgPortalController::class, 'candidateLogout'])->name('candidate.logout');
+    Route::get('/candidate', [\App\Http\Controllers\Hr\OrgPortalController::class, 'candidateApp'])->name('candidate.app');
+    Route::post('/candidate/update-password', [\App\Http\Controllers\Hr\OrgPortalController::class, 'candidateUpdatePassword'])->name('candidate.update-password');
+    Route::post('/candidate/forgot-password', [\App\Http\Controllers\Hr\OrgPortalController::class, 'candidateForgotPassword'])->name('candidate.forgot-password');
+    Route::get('/candidate/reset-password/{token}', [\App\Http\Controllers\Hr\OrgPortalController::class, 'candidateShowResetForm'])->name('candidate.reset.form');
+    Route::post('/candidate/reset-password', [\App\Http\Controllers\Hr\OrgPortalController::class, 'candidateResetPassword'])->name('candidate.reset.submit');
+});
+
+Route::get('/portal/{orgSlug}', fn (string $orgSlug) => redirect()->route('org.portal.entry', ['orgSlug' => $orgSlug]))->name('portal.org.redirect');
+
+// Subdomain Support: https://{orgSlug}.apriloinfotech.com (reuses single Organization master)
+Route::domain('{orgSlug}.apriloinfotech.com')
+    ->where(['orgSlug' => '^(?!www$|app$|api$|support$|mail$)[a-z0-9-]+$'])
+    ->group(function (): void {
+        Route::get('/', [\App\Http\Controllers\Hr\OrgPortalController::class, 'entry'])->name('org.subdomain.entry');
+        Route::post('/login', [\App\Http\Controllers\Hr\OrgPortalController::class, 'login'])->name('org.subdomain.login');
+        Route::get('/app', [\App\Http\Controllers\Hr\OrgPortalController::class, 'app'])->name('org.subdomain.app');
+    });

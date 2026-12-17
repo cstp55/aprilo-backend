@@ -20,6 +20,9 @@ class HrWorkflowDefinition extends Model
         'conditions_json',
         'actions_json',
         'steps_json',
+        'attached_plugins_json',
+        'last_synced_at',
+        'cache_hit_count',
         'is_active',
         'version',
         'created_by',
@@ -31,6 +34,9 @@ class HrWorkflowDefinition extends Model
             'conditions_json' => 'array',
             'actions_json' => 'array',
             'steps_json' => 'array',
+            'attached_plugins_json' => 'array',
+            'last_synced_at' => 'datetime',
+            'cache_hit_count' => 'integer',
             'is_active' => 'boolean',
             'version' => 'integer',
         ];
@@ -44,5 +50,10 @@ class HrWorkflowDefinition extends Model
     public function executions(): HasMany
     {
         return $this->hasMany(HrWorkflowExecution::class, 'workflow_definition_id');
+    }
+
+    public function candidateStates(): HasMany
+    {
+        return $this->hasMany(HrWorkflowCandidateState::class, 'workflow_definition_id');
     }
 }

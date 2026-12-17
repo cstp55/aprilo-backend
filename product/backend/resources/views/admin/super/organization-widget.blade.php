@@ -3,25 +3,7 @@
 @section('title', 'Widget & AI Assistant Settings - ' . $organization->name)
 
 @section('content')
-    <div style="margin-bottom: 16px;">
-        <a class="button" style="width: auto; display: inline-flex; align-items: center; gap: 8px; background: #ffffff; color: var(--ink); border: 1px solid var(--line); font-size: 13px; font-weight: 500; box-shadow: 0 1px 2px rgba(0,0,0,0.05); padding: 8px 14px; border-radius: 6px;" href="{{ route('admin.super.organizations.show', $organization) }}">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-            Back to Organization Details
-        </a>
-    </div>
-
-    <div class="header" style="display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap;">
-        <div>
-            <div class="eyebrow" style="color: #6366f1;">Super-admin support</div>
-            <h1>Widget Settings & AI Agent · {{ $organization->name }}</h1>
-            <p class="help">Configure this organization's branding, welcome greeting, knowledge metadata, and AI role limitations.</p>
-        </div>
-        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-            <a class="button" style="width: auto; background: transparent; color: var(--ink); border: 1px solid var(--line); box-shadow: none;" href="{{ route('admin.super.organizations.monitoring', $organization) }}">Chat & Token Usage</a>
-            <a class="button" style="width: auto; background: transparent; color: var(--ink); border: 1px solid var(--line); box-shadow: none;" href="{{ route('admin.super.organizations.knowledge', $organization) }}">Knowledge Base</a>
-            <a class="button" style="width: auto; background: transparent; color: var(--ink); border: 1px solid var(--line); box-shadow: none;" href="{{ route('admin.super.organizations.show', $organization) }}">Organization Profile</a>
-        </div>
-    </div>
+    @include('admin.super.partials.org-workspace-tabs', ['organization' => $organization, 'activeTab' => 'widget'])
 
     @if (session('status'))
         <div style="margin-bottom: 20px; padding: 12px 16px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; border-radius: 8px; font-size: 14px; display: flex; align-items: center; gap: 8px;">

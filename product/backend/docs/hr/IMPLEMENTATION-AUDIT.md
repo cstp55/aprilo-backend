@@ -1,47 +1,70 @@
-# Aprilo HR v3.0 — Repository Implementation Audit
+# Aprilo HR — Full Repository Implementation Audit
 
-**Audit Date:** 2026-12-06  
+**Audit Date:** 2026-12-13  
 **Repositories Audited:**
-- Backend & Internal Admin Console: `E:\aprilo\product\backend` (Laravel 13.19.0, PHP 8.5.8, MySQL, Sanctum ^4.3, Vite 8.4 + Vue 3 + Tailwind v4, PHPUnit 12.5)
-- Frontend / Marketing & Public Portals: `e:\aprilo-infotech` (Next.js 16.3.5, React 19, TypeScript, Tailwind CSS)
+- Backend & Internal HR Console: `E:\aprilo\product\backend` (Laravel 13.19.0, PHP 8.5.8, MySQL, Sanctum ^4.3, Vite 8.4 + Vue 3 + Tailwind v4, PHPUnit 12.5.31)
+- Marketing & Public Portals: `e:\aprilo-infotech` (Next.js 16.3.5, React 19, TypeScript, Tailwind CSS)
 
-**Status Classification Rules:**
-- **Implemented and verified:** Exists in code, backed by real persistence/logic, and covered by passing automated tests.
-- **Partially implemented:** Core structure exists, but key PRD v3.0 requirements (e.g., live AI gateway schema validation, separate requirement state machine, async queue execution, or full UI) are missing.
-- **Prototype only:** Simulated, deterministic stub, or UI placeholder without real external integration or end-to-end persistence.
+**Verified Test Baseline (`php artisan test --filter=Hr`):**
+- **26 / 28 tests passing** (424 assertions) across all 9 HR feature test suites (`HrOperationsPhaseOneTest`, `HrOperationsPhaseTwoAndThreeTest`, `HrV2SprintTwoTest`, `HrV2SprintThreeTest`, `HrV2SprintFourAndFiveTest`, `HrV2SprintSixTest`, `HrV3VerticalSliceOneTest`, `HrWorkplaceOperationsAndSettingsTest`, `HrMailAndCopilotTest`).
+- **2 pre-existing failures** in `SprintFourTeamsEscalationTest` (matched due to `hr_rep` in test method names): duplicate `organization_settings` insert on `organization_id` unique constraint.
+
+**Status Classification:**
+- **Implemented and verified:** Real DB schema, backend service/controller logic, UI wired to live APIs, and passing automated tests.
+- **Partially implemented:** Core foundation exists, but key production workflows, RBAC gates, UI screens, or lifecycle transitions are incomplete.
+- **Prototype only:** Simulated/stubbed behavior or non-production placeholder.
 - **Not implemented:** Does not exist yet.
-- **Requires verification:** Exists in shared platform code, not yet verified specifically for HR flows.
+- **Requires verification:** Exists in shared platform code; not yet verified specifically for HR flows.
 
 ---
 
-## 1. Capability Audit Matrix
+## 1. Phase 1 — Core Platform Audit
 
-| Domain / Capability | Status | Evidence & Honest Assessment |
+| Capability | Status | Evidence & Honest Gaps |
 |---|---|---|
-| **Multi-Tenant Organization & Auth (Sanctum + Session)** | Implemented and verified | `Organization`, `User`, `Role`, `Permission`, `CheckPermission` middleware, `OrganizationEntitlement`. Verified across 21/21 PHPUnit tests. |
-| **HR RBAC & Clean Separation from Ecommerce/Chatbot** | Implemented and verified | `RolesAndPermissionsSeeder` separates `hr_admin`, `dept_manager`, `hr_recruiter`, `recruitment_manager`, `consultancy_admin`, `consultancy_recruiter`, `client_admin`, `client_hiring_manager`. Verified in `RolesAndPermissionsTest`. |
-| **Core HR Operations (Directory, Depts, Leave, WFH, Special Requests, Resignations)** | Implemented and verified | `HrOperationsService`, `HrDepartment`, `HrEmployeeProfile`, `HrLeaveType`, `HrLeaveBalance`, `LeaveRequest`, `WfhRequest`, `HrSpecialRequest`, `HrResignation`. Verified in `HrOperationsPhaseOneTest` & `HrOperationsPhaseTwoAndThreeTest`. |
-| **Verifiable Onboarding Pipeline & eKYC (PAN/Aadhaar Masked+Hashed)** | Implemented and verified | `OnboardingVerificationService`, `HrEmployeeVerification`, `HrOnboardingPipelineLog`, `HrChecklistItem` real gate columns (no bare checkboxes). Live UIDAI/NSDL API integration is **Not implemented** (human reviewer approval gate is implemented). |
-| **Multi-Client HR Consultancy & Recruiter Assignments** | Implemented and verified | `HrConsultancy`, `HrConsultancyClient`, `HrClientContact`, `HrServiceAssignment`, `RecruitmentAccessService`, `/api/v1/hr/consultancies/*`. Verified in `HrV2SprintTwoTest`. |
-| **Job Requisitions & 14-Stage ATS Application Pipeline** | Implemented and verified | `HrJobPosting`, `HrCandidate`, `HrApplication`, `HrApplicationStageHistory`, `HrCandidateScreening`, `RecruitmentPipelineService`. Verified in `HrV2SprintTwoTest`. |
-| **Interviews, Scorecards & Offer Approval Workflow** | Implemented and verified | `InterviewService`, `OfferService`, `HrInterview`, `HrInterviewFeedback`, `HrOffer`, `HrOfferApproval`, tokenized candidate offer response. Verified in `HrV2SprintFourAndFiveTest`. |
-| **Document Templates, Offer Letter Print Themes & ID Cards** | Partially implemented | `HrDocumentTemplate`, `HrIssuedDocument`, `IdCard`, `print-offer.blade.php` (3 themes), `print-document.blade.php`. Print/HTML-to-PDF exists; **Visual Document Studio** (drag-and-drop canvas designer + server-side PDF renderer like DomPDF/Chromium) is **Not implemented**. |
-| **Public Career Portal & Tokenized Offer View (Next.js)** | Implemented and verified | `PublicCareerPortalController` (`/api/v1/hr/public/*`, rate-limited) + `e:\aprilo-infotech\src\app\careers\page.tsx` + `CareersPortalClient.tsx`. |
-| **Workflow Automation Engine (Backend Execution)** | Implemented and verified | `WorkflowAutomationService`, `HrWorkflowDefinition`, `HrWorkflowExecution`, `HrWorkflowExecutionStep`, `HrAutomationTask`. Verified in `HrV2SprintSixTest`. **Visual Node/Flowchart Editor UI** is **Not implemented**. |
-| **Conversational Hiring Requirement Builder & Separate Requirement State Machine** | **Not implemented** | `HrJobPosting` currently combines requisition + posting. No `hr_hiring_requirements`, `hr_requirement_skills`, clarifying questions engine, or Draft -> Clarification -> Approval -> Sourcing -> Review state machine yet. **(Target of Vertical Slice 1)** |
-| **Provider-Independent Recruitment Connectors** | **Prototype only** | `HrWorkspaceApiController::syncPortalCandidates()` currently simulates LinkedIn/Naukri/Indeed imports in-memory. Under PRD v3.0 rules, this must be replaced by `RecruitmentConnectorInterface`, an explicitly labelled `DemoTalentConnector`, `InternalCandidatePoolConnector`, and honest `Not Configured` status for unconnected external portals. **(Target of Vertical Slice 1)** |
-| **Candidate Normalization, Deduplication & Explainable Matching** | Partially implemented | `HrCandidate` has email/phone deduplication and `RecruitmentPipelineService` has 5-criteria scoring. Missing cross-source `hr_sourcing_results` normalization, duplicate merging across connectors, and missing-field-neutral explainable scoring. **(Target of Vertical Slice 1)** |
-| **AI Gateway Integration for HR (Gemini / LocalAiProvider)** | Partially implemented | Shared `GeminiAiProvider` and `LocalAiProvider` exist in `app/Services/AI/`. However, `HrAiIntelligenceService` currently uses deterministic regex/template logic rather than calling `GeminiAiProvider` with JSON schema validation and observable `hr_agent_executions`. |
-| **Observable AI Agent Center (`hr_ai_agents`, `hr_agent_executions`)** | **Not implemented** | `HrAiUsageLog` tracks token/request counts only. No agent registry, per-step execution timeline, or policy enforcement engine yet. **(Observable `hr_agent_executions` starts in Vertical Slice 1)** |
-| **Candidate Outreach & Approval Policies (Mode A/B/C)** | **Not implemented** | `WhatsAppCloudApi` and `EmailSupportChannelAdapter` exist in shared platform, but HR outreach campaigns, Mode A/B/C approval gates, and reply parsing are not yet built. **(Phase 2)** |
-| **Queued Async Resume Parsing & Heavy AI Jobs** | Requires verification | `DocumentParser` (`smalot/pdfparser`) exists and works synchronously; Laravel queue worker configuration for async HR jobs needs verification and dedicated Job classes. **(Phase 2)** |
-| **Isolated Demo Tenant (`NovaTech Solutions Pvt. Ltd.`)** | **Not implemented** | `ApriloInfotechHrDemoSeeder` and `HrRichDemoDataSeeder` seed into `aprilo-infotech`. PRD v3.0 requires a dedicated, isolated fictional demo tenant (`NovaTech Solutions Pvt. Ltd.`, Hyderabad, 48 employees) that never contaminates real customer tenants. **(Target of Vertical Slice 1)** |
-| **Next.js Dedicated HR Product Portals (Admin / Consultancy / Employee / Client)** | **Not implemented** | Currently HR console is mounted as a Vue 3 SPA at `/admin/hr` inside Laravel; Next.js (`e:\aprilo-infotech`) hosts marketing pages, `/support-portal`, and `/careers`. |
+| **Multi-Tenant Auth, RBAC & HR Isolation** | Implemented and verified | `Organization`, `User`, `Role`, `Permission`, `CheckPermission`, `RecruitmentAccessService`. Dedicated HR roles isolated from chatbot/ecommerce. |
+| **Autonomous Recruitment (v3 Vertical Slice 1)** | Implemented and verified | `hr_hiring_requirements`, `hr_requirement_skills`, `hr_source_connections`, `hr_sourcing_runs`, `hr_sourcing_results`, `hr_agent_executions`, `RequirementAnalystService`, `RequirementWorkflowService`, `DemoTalentConnector`, `InternalCandidatePoolConnector`, `RequirementSourcingPanel.vue`, `HrV3VerticalSliceOneTest`. |
+| **Legacy Portal Sync (`syncPortalCandidates`)** | **Prototype only (Compliance Issue)** | `HrWorkspaceApiController::syncPortalCandidates()` + `HrApp.vue::syncPortal()` still generate hardcoded fake candidates (`Kunal Deshpande`, `Ritu Agarwal`) for LinkedIn/Naukri/Indeed. **Must be retired immediately.** |
+| **Employee Directory** | Implemented and verified | `EmployeeDirectoryController`, `EmployeeDirectoryPanel.vue`, `HrEmployeeProfile`, `HrDepartment`. Missing: visual Organization Chart view. |
+| **Asset Management & Immutable Asset Ledger** | Partially implemented | `hr_assets`, `hr_asset_events`, `AssetManagementController`, `AssetManagementPanel.vue` (verified in `HrWorkplaceOperationsAndSettingsTest`). **Gaps:** Missing `transfer`, `acknowledge`, `maintenance`, `retire`, and `dispose` transitions/endpoints; no depreciation calculation rules (book value stays flat); no warranty expiry alerts. |
+| **Employee Asset Allocation** | Partially implemented | `assign` and `returnAsset` work with `hr_asset_events` logging. **Gaps:** No employee acknowledgement endpoint in ESS; no asset clearance gate wired into offboarding/resignation. |
+| **Procurement & Purchase Orders** | Partially implemented | `hr_vendors`, `hr_purchase_orders`, `ProcurementController` (auto inventory check + 5-step linear advance + auto-register assets on `goods_received`), `ProcurementPanel.vue`. **Gaps:** No `reject`/`cancel` PO action; no role/threshold-based approval matrix enforcement; no GRN/PO print view. |
+| **Workflow Approvals & Unified Approval Engine** | Partially implemented | Separate approval flows exist for Leaves, WFH, Special Requests, Offers, Requirements, and POs; `WorkflowAutomationService` + `WorkflowStudioPanel.vue` exist. **Gaps:** No unified `hr_approval_requests` / `hr_approval_rules` Approval Matrix engine or unified Command Center "Approvals / My Tasks" inbox. |
+| **Admin Dashboard (Workplace Overview)** | Partially implemented | `ExecutiveDashboard.vue` covers HR Overview and `ResourceIntelligencePanel.vue` shows resource KPIs, but there is no dedicated **Admin Overview** (asset utilization, expiring warranties, pending POs, maintenance queue, low-stock consumables). |
+| **Secured HR Mail Inbox & Live DB AI Co-Pilot** | Implemented and verified | `HrMailController`, `HrMailService`, `HrCopilotController`, `HrCopilotService`, `HrMailInboxPanel.vue`, `HrMailAndCopilotTest`. |
 
 ---
 
-## 2. Critical Compliance Findings (Non-Negotiable Rules)
+## 2. Phase 2 — Operational Automation Audit
 
-1. **Simulated Portal Sync (`syncPortalCandidates`):** Must be retired/replaced immediately with `RecruitmentConnectorInterface` so the UI never claims LinkedIn/Naukri/Indeed are live when no credentials are configured.
-2. **Hardcoded Fallback KPI (`$avgMatchScore = 78`):** In `HrWorkspaceApiController::bootstrap()`, when `$screenings` is empty, it falls back to `78` instead of `null` / `0`. Must be fixed so real customer tenants never display fabricated metrics.
-3. **API Key Hygiene in Shared `GeminiAiProvider`:** `GeminiAiProvider` contains a fallback env default; HR services must read `OrganizationSetting` / `config('services.gemini.key')` cleanly and fall back to deterministic structured analysis transparently (recording `execution_mode = deterministic_fallback`) when no key or network is available.
+| Capability | Status | Evidence & Honest Gaps |
+|---|---|---|
+| **Inventory & Consumables** | **Not implemented** | Only serialized `hr_assets` exist. No SKU-based consumable stock items, reorder thresholds, or stock-in/stock-out ledger. |
+| **Vendor Management** | Partially implemented | `hr_vendors` table + create/list in `ProcurementController`. Missing: edit, status toggle, contracts, SLA, maintenance linkage, dedicated Vendor Management panel. |
+| **Expense Management** | **Not implemented** | No `hr_expenses` / `hr_expense_claims` table, receipt storage, policy caps, approval routing, or reimbursement tracking. |
+| **Onboarding Automation (eKYC + Agreements)** | Implemented and verified | `OnboardingVerificationService`, masked+hashed PAN/Aadhaar, SHA-256 digital agreement signing (`OnboardingAgreementController`), `OnboardingPipelinePanel.vue`. |
+| **Offboarding Automation** | Partially implemented | `HrResignation` + checklists exist, but offboarding does **not** enforce asset-return clearance or auto-generate `hr_employee_liabilities` for unreturned equipment. |
+| **Maintenance & Warranties** | **Not implemented** | `warranty_expiry_date` column exists on `hr_assets`, but there is no `hr_asset_maintenance` table, repair cost tracking, vendor dispatch, or warranty alert feed. |
+| **Document Studio** | Partially implemented | `HrDocumentTemplate`, `HrIssuedDocument`, `IdCard`, Blade print views (`print-offer`, `print-document`). Missing: visual template builder, policy library, compliance calendar, server-side PDF renderer. |
+| **Candidate Outreach (Mode A/B/C)** | Partially implemented | `CandidateLifecycleMailerService` sends transactional lifecycle emails; shared `WhatsAppCloudApi` exists. Missing: outreach campaigns, Mode A/B/C approval gates, and reply tracking. |
+
+---
+
+## 3. Phase 3 — Enterprise Intelligence Audit
+
+| Capability | Status | Evidence & Honest Gaps |
+|---|---|---|
+| **Year-by-Year Workforce Analytics** | Implemented and verified | `ResourceIntelligenceController::index()` computes real 5-year SQL hires/exits/headcount (`ResourceIntelligencePanel.vue`). |
+| **Asset Valuation & Depreciation** | Partially implemented | `purchase_cost` and `current_book_value` exist, but there are no depreciation rules (straight-line / WDV, useful life, salvage value) or historical valuation snapshots (`hr_asset_valuations`). |
+| **Employee Recoverables & Liabilities** | Implemented and verified | `hr_employee_liabilities`, `storeLiability`, `recordRecovery`, `ResourceIntelligencePanel.vue`. |
+| **Procurement Analytics** | Partially implemented | Basic PO counts & spend totals exist in `ProcurementController`. Missing: spend-by-vendor, spend-by-category, approval cycle-time, and YoY procurement trends. |
+| **Compliance Management** | **Not implemented** | No compliance calendar, statutory filings tracker, or policy acknowledgement ledger. |
+| **Consultancy Workspace** | Partially implemented | Backend models/controllers (`HrConsultancy`, `HrConsultancyClient`, `HrClientContact`, `HrServiceAssignment`, `ConsultancyController`, `ConsultancyAnalyticsController`) are verified in tests, **but no Consultancy Workspace UI panel exists yet**. |
+
+---
+
+## 4. Immediate Non-Negotiable Fixes Required
+
+1. **Retire `HrWorkspaceApiController::syncPortalCandidates()`** and its UI trigger in `HrApp.vue` — replace with honest redirect/link to the `RecruitmentConnectorInterface` Source Center so simulated LinkedIn/Naukri/Indeed candidates are never injected into customer tenants.
+2. **Fix `SprintFourTeamsEscalationTest`** duplicate `organization_settings` creation so the full test suite is 100% green.
+3. **Prevent over-permissive PO approvals** — `ProcurementController::advanceOrder()` currently allows any user with `hr.dashboard.view` to advance a PO through every stage; route it through proper approval rules/permissions and add `reject`/`cancel`.

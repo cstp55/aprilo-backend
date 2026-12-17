@@ -7,6 +7,7 @@ use App\Services\AI\GeminiAiProvider;
 use Illuminate\Support\ServiceProvider;
 
 use App\Services\Navigation\NavigationService;
+use App\Services\Navigation\ProductRegistryService;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
@@ -24,7 +25,7 @@ class AppServiceProvider extends ServiceProvider
     /**
      * Bootstrap any application services.
      */
-    public function boot(NavigationService $navigation): void
+    public function boot(NavigationService $navigation, ProductRegistryService $productRegistry): void
     {
         if (config('app.env') === 'production') {
             URL::forceScheme('https');
@@ -39,11 +40,13 @@ class AppServiceProvider extends ServiceProvider
             return auth()->check() && auth()->user()->hasRole($role);
         });
 
-        // View Composer for Dynamic Admin Sidebar
-        View::composer('admin.layout', function ($view) use ($navigation) {
+        // View Composer for Dynamic Admin Sidebar & Multi-Product Shell Context
+        View::composer('admin.layout', function ($view) use ($navigation, $productRegistry) {
             $user = auth()->user();
             $menu = $navigation->getSidebarMenu($user);
+            $shellContext = $productRegistry->buildShellContext($user, $menu);
             $view->with('sidebarMenu', $menu);
+            $view->with('shellContext', $shellContext);
         });
     }
 }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\ProcessKnowledgeSource;
+use App\Models\HrDemoRequest;
 use App\Models\Invoice;
 use App\Models\AuditEvent;
 use App\Models\KnowledgeSource;
@@ -88,6 +89,11 @@ class SuperAdminController extends Controller
             'whatsapp' => (bool) ($organization->settings?->whatsapp_connected ?? false),
         ])->values()->all();
 
+        $hrDemoRequests = Schema::hasTable('hr_demo_requests')
+            ? HrDemoRequest::query()->latest()->limit(25)->get()
+            : collect();
+        $newHrDemoCount = $hrDemoRequests->where('status', 'new')->count();
+
         return view('admin.super.dashboard', compact(
             'orgCount',
             'totalUsers',
@@ -103,8 +109,23 @@ class SuperAdminController extends Controller
             'whatsappOrganizations',
             'totalRevenue',
             'organizations',
-            'organizationAnalytics'
+            'organizationAnalytics',
+            'hrDemoRequests',
+            'newHrDemoCount'
         ));
+    }
+
+    public function updateHrDemoRequestStatus(Request $request, HrDemoRequest $demoRequest): RedirectResponse
+    {
+        $this->authorizeSuperAdmin($request);
+
+        $validated = $request->validate([
+            'status' => ['required', Rule::in(['new', 'scheduled', 'completed', 'cancelled'])],
+        ]);
+
+        $demoRequest->update(['status' => $validated['status']]);
+
+        return back()->with('status', "HR Demo Request for {$demoRequest->organization_name} marked as {$validated['status']}.");
     }
 
     public function organizations(Request $request): View

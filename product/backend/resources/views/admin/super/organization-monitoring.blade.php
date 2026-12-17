@@ -3,38 +3,21 @@
 @section('title', 'Chat & Token Usage - ' . $organization->name)
 
 @section('content')
-    <div style="margin-bottom: 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-        <a class="button" style="width: auto; display: inline-flex; align-items: center; gap: 8px; background: #ffffff; color: var(--ink); border: 1px solid var(--line); font-size: 13px; font-weight: 500; box-shadow: 0 1px 2px rgba(0,0,0,0.05); padding: 8px 14px; border-radius: 6px;" href="{{ route('admin.super.monitoring') }}">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-            Back to Global Monitoring
-        </a>
-        <a class="button" style="width: auto; display: inline-flex; align-items: center; gap: 8px; background: #ffffff; color: var(--ink); border: 1px solid var(--line); font-size: 13px; font-weight: 500; box-shadow: 0 1px 2px rgba(0,0,0,0.05); padding: 8px 14px; border-radius: 6px;" href="{{ route('admin.super.organizations.show', $organization) }}">
-            Organization Details
-        </a>
-    </div>
+    @include('admin.super.partials.org-workspace-tabs', ['organization' => $organization, 'activeTab' => 'monitoring'])
 
     @php
         $isEnabled = $settings ? ($settings->is_widget_enabled ?? true) : true;
         $isPaused = $settings && $settings->assistant_status === 'paused';
     @endphp
 
-    <div class="header" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap;">
-        <div>
-            <div class="eyebrow" style="color: #6366f1;">Organization Chat Analytics</div>
-            <h1>Chat & Token Usage · {{ $organization->name }}</h1>
-            <p class="help">Daily query traffic, prompt/completion token consumption, and live Firestore conversation tracking.</p>
-        </div>
-        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-            <form method="POST" action="{{ route('admin.super.monitoring.sync-firebase') }}" style="margin: 0; padding: 0; border: 0; box-shadow: none;">
-                @csrf
-                <button type="submit" class="button" style="width: auto; display: inline-flex; align-items: center; gap: 6px; background: #6366f1; color: #fff; font-size: 13px; padding: 8px 16px;">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg>
-                    Sync Live from Firestore
-                </button>
-            </form>
-            <a class="button" style="width: auto; background: transparent; color: var(--ink); border: 1px solid var(--line); box-shadow: none;" href="{{ route('admin.super.organizations.widget', $organization) }}">
-                Widget Settings
-            </a>
+    <div style="display: flex; justify-content: flex-end; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px;">
+        <form method="POST" action="{{ route('admin.super.monitoring.sync-firebase') }}" style="margin: 0;">
+            @csrf
+            <button type="submit" class="btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg>
+                Sync Live from Firestore
+            </button>
+        </form>
             <form method="POST" action="{{ route('admin.super.organizations.toggle-widget', $organization) }}" style="display: inline; margin: 0; padding: 0; border: 0; box-shadow: none;">
                 @csrf
                 @if ($isEnabled)

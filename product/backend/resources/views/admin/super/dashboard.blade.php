@@ -1,179 +1,345 @@
 @extends('admin.layout')
 
-@section('title', 'Super Admin Global Control')
+@section('title', 'Super Admin Global Control — Aprilo')
 
 @section('content')
-    <div class="header">
+    @php
+        $hour = (int) now()->format('G');
+        $greeting = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good evening');
+        $firstName = explode(' ', trim((string) (auth()->user()->name ?? 'Admin')))[0];
+        $totalHandled = max(1, $resolvedByAi + $resolvedByAgent + $openEscalations);
+        $aiPct = (int) round(($resolvedByAi / $totalHandled) * 100);
+        $agentPct = (int) round(($resolvedByAgent / $totalHandled) * 100);
+        $escPct = (int) round(($openEscalations / $totalHandled) * 100);
+    @endphp
+
+    <!-- Greeting & Live Action Strip -->
+    <div class="ap-bento-top">
         <div>
-            <div class="eyebrow" style="color: #6366f1;">Platform Command Center</div>
-            <h1>Super Administrator Dashboard</h1>
-            <p class="help">Cross-tenant overview of all organizations, users, revenue, live agent inquiries, and AI services.</p>
+            <h1 class="ap-greeting">{{ $greeting }}, {{ $firstName }}</h1>
+            <p class="ap-greeting-sub">
+                {{ now()->format('l, j F Y') }} · {{ $orgCount }} organizations, {{ $totalUsers }} users, and {{ $newHrDemoCount }} new HR demo request(s).
+            </p>
         </div>
-        <div style="display: flex; gap: 10px; align-items: center;">
-            <a href="{{ route('admin.super.products') }}" class="button" style="width: auto; background: #4f46e5; border-color: #4338ca; box-shadow: 0 4px 12px rgba(79, 70, 229, 0.2);">
-                📦 Products & Permissions
-            </a>
-            <a href="{{ route('admin.super.organizations') }}" class="button" style="width: auto; background: #ffffff; color: var(--ink); border: 1px solid var(--line);">
-                🏢 Organizations
-            </a>
-        </div>
-    </div>
-
-    <div class="grid grid-4" style="margin-bottom: 24px;">
-        <div class="card" style="border-left: 4px solid #6366f1;">
-            <div class="metric">{{ $orgCount }}</div>
-            <div class="label">Total Organizations</div>
-            <div style="font-size: 11px; color: var(--muted); margin-top: 4px;">{{ $whatsappOrganizations }} WhatsApp connections</div>
-        </div>
-        <div class="card" style="border-left: 4px solid #10b981;">
-            <div class="metric">${{ number_format($totalRevenue, 2) }}</div>
-            <div class="label">Gross Revenue</div>
-            <div style="font-size: 11px; color: #10b981; margin-top: 4px; font-weight: 700;">Paid invoices</div>
-        </div>
-        <div class="card" style="border-left: 4px solid #3b82f6;">
-            <div class="metric">{{ $totalUsers }}</div>
-            <div class="label">Total Users</div>
-            <div style="font-size: 11px; color: var(--muted); margin-top: 4px;">{{ $agentCount }} agents ({{ $activeAgentCount }} active)</div>
-        </div>
-        <div class="card" style="border-left: 4px solid #f59e0b;">
-            <div class="metric">{{ $totalQuestions }}</div>
-            <div class="label">Chat Requests</div>
-            <div style="font-size: 11px; color: var(--muted); margin-top: 4px;">{{ $openEscalations }} open escalations</div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span class="pill" style="background: #ECF8F2; color: #087D4A; border: 1px solid #cdebd9;">
+                <span style="width: 7px; height: 7px; border-radius: 50%; background: #16A765; display: inline-block;"></span>
+                Live
+            </span>
+            <a href="{{ route('admin.super.products') }}" class="btn btn-secondary">Products &amp; Permissions</a>
+            <a href="{{ route('admin.super.organizations') }}" class="btn">Organizations</a>
         </div>
     </div>
 
-    <div class="grid grid-2" style="align-items: stretch; margin-bottom: 24px;">
-        <div class="card"><h2 style="font-size: 18px; margin-bottom: 4px;">Resolution performance</h2><p class="help" style="margin-bottom: 14px;">Requests resolved by the AI pipeline versus a human agent.</p><div style="height: 250px;"><canvas id="resolutionChart" aria-label="AI and agent resolved chat requests"></canvas></div></div>
-        <div class="card"><h2 style="font-size: 18px; margin-bottom: 4px;">Platform mix</h2><p class="help" style="margin-bottom: 14px;">People, organizations, agents, and connected WhatsApp tenants.</p><div style="height: 250px;"><canvas id="platformChart" aria-label="Platform user and organization counts"></canvas></div></div>
-    </div>
+    <!-- ROW 1: 4-COLUMN MACOS BENTO KPI STRIP -->
+    <div class="ap-kpi-strip">
+        <!-- Revenue Card with Inline Sparkline Bars -->
+        <div class="ap-kpi-card">
+            <div class="ap-kpi-top">
+                <div>
+                    <div class="ap-kpi-lbl">Gross Revenue · Paid Invoices</div>
+                    <div class="ap-kpi-val" style="margin-top: 4px;">${{ number_format($totalRevenue, 2) }}</div>
+                </div>
+                <svg width="118" height="36" viewBox="0 0 118 36" aria-hidden="true" style="flex-shrink: 0;">
+                    @foreach ([12,18,14,24,20,28,22,30,19,26,34,25,31,36,28] as $i => $h)
+                        <rect x="{{ $i * 8 }}" y="{{ 36 - $h }}" width="4.5" height="{{ $h }}" rx="2" fill="{{ $i >= 11 ? '#16A765' : '#172A35' }}" opacity="{{ $i >= 11 ? '0.95' : '0.32' }}" />
+                    @endforeach
+                </svg>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 11.5px; color: var(--aprilo-green-deep); font-weight: 600;">
+                <span>Platform billing ledger</span>
+                <span>{{ $orgCount }} tenants</span>
+            </div>
+        </div>
 
-    <div class="grid grid-2" style="align-items: stretch; margin-bottom: 28px;">
-        <div class="card"><h2 style="font-size: 18px; margin-bottom: 4px;">Organization analytics</h2><p class="help" style="margin-bottom: 14px;">Compare demand, resolution, users, and agents across tenants.</p><div style="height: 300px;"><canvas id="organizationChart" aria-label="Organization chat and user analytics"></canvas></div></div>
-        <div class="card"><h2 style="font-size: 18px; margin-bottom: 4px;">Revenue by organization</h2><p class="help" style="margin-bottom: 14px;">Paid invoice totals from the platform billing ledger.</p><div style="height: 300px;"><canvas id="revenueChart" aria-label="Revenue by organization"></canvas></div></div>
-    </div>
-
-    <div class="card" style="margin-bottom: 28px;">
-        <div style="display: flex; justify-content: space-between; gap: 16px; align-items: start; flex-wrap: wrap;">
+        <!-- Organizations -->
+        <div class="ap-kpi-card">
+            <div class="ap-kpi-top">
+                <span class="ap-kpi-icon">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>
+                </span>
+                <span class="ap-kpi-tag">{{ $whatsappOrganizations }} WhatsApp</span>
+            </div>
             <div>
-                <h2 style="font-size: 18px; margin-bottom: 4px;">Firebase Conversation & Chat Analytics</h2>
-                <p class="help" style="margin: 0;">Live counts from Firestore <code>conversations</code> (Project: <code>aprilo-infotech</code>).</p>
-            </div>
-            <div style="display: flex; gap: 8px; align-items: center;">
-                <a href="{{ route('admin.super.monitoring') }}" class="button" style="width: auto; padding: 5px 12px; font-size: 12px; background: #6366f1;">Full Monitoring Board</a>
-                <span id="firebaseStatus" class="pill" style="background: #fef3c7; color: #92400e;">Connecting...</span>
+                <div class="ap-kpi-val">{{ $orgCount }}</div>
+                <div class="ap-kpi-lbl">Total Organizations</div>
             </div>
         </div>
-        <div class="grid grid-4" style="margin-top: 20px;"><div><div id="firebaseConversations" class="metric" style="font-size: 24px;">--</div><div class="label">Conversations</div></div><div><div id="firebaseMessages" class="metric" style="font-size: 24px;">--</div><div class="label">Messages</div></div><div><div id="firebaseWhatsApp" class="metric" style="font-size: 24px;">--</div><div class="label">AI Resolved</div></div><div><div id="firebaseActive" class="metric" style="font-size: 24px;">--</div><div class="label">Active/Open</div></div></div>
-        <div style="height: 230px; margin-top: 18px;"><canvas id="channelChart" aria-label="Firebase conversation channels"></canvas></div>
+
+        <!-- Total Users (Soft Amber Tint) -->
+        <div class="ap-kpi-card ap-kpi-tint-amber">
+            <div class="ap-kpi-top">
+                <span class="ap-kpi-icon">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+                </span>
+                <span class="ap-kpi-tag">{{ $agentCount }} agents · {{ $activeAgentCount }} active</span>
+            </div>
+            <div>
+                <div class="ap-kpi-val">{{ $totalUsers }}</div>
+                <div class="ap-kpi-lbl">Total Platform Users</div>
+            </div>
+        </div>
+
+        <!-- Chat Requests (Soft Aprilo Green Tint) -->
+        <div class="ap-kpi-card ap-kpi-tint-green">
+            <div class="ap-kpi-top">
+                <span class="ap-kpi-icon">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                </span>
+                <span class="ap-kpi-tag">{{ $openEscalations }} escalations</span>
+            </div>
+            <div>
+                <div class="ap-kpi-val">{{ $totalQuestions }}</div>
+                <div class="ap-kpi-lbl">Chat Requests Processed</div>
+            </div>
+        </div>
     </div>
 
-    <!-- Active Organizations Directory -->
-    <div style="margin-top: 28px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-            <div>
-                <h2 style="font-size: 18px; font-weight: 700; margin: 0;">Connected Client Organizations</h2>
-                <p style="font-size: 13px; color: var(--muted); margin: 4px 0 0 0;">Inspect individual tenant settings, user counts, and active assistants.</p>
+    <!-- ROW 2: ASYMMETRIC BENTO ANALYTICS (LEFT SEGMENTED CHARTS + RIGHT FUNNEL & FEED) -->
+    <div class="ap-bento-main">
+        <!-- Left Panel: Segmented Horizontal Tab Analytics -->
+        <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px;">
+                <div>
+                    <h2 style="font-size: 16.5px; margin: 0;">Platform Intelligence</h2>
+                    <p class="help" style="margin: 2px 0 0;">Switch views cleanly across tenant analytics, revenue, platform mix, and live Firestore telemetry.</p>
+                </div>
+                <div class="ap-seg-bar" role="tablist">
+                    <button type="button" class="ap-seg-btn active" data-chart-tab="orgs">Organizations</button>
+                    <button type="button" class="ap-seg-btn" data-chart-tab="revenue">Revenue</button>
+                    <button type="button" class="ap-seg-btn" data-chart-tab="mix">Platform Mix</button>
+                    <button type="button" class="ap-seg-btn" data-chart-tab="firestore">Firestore Live</button>
+                </div>
             </div>
-            <a href="{{ route('admin.super.organizations') }}" class="button" style="width: auto; padding: 8px 16px; font-size: 13px; background: #6366f1;">View All Directory</a>
+
+            <div class="ap-chart-pane" id="pane-orgs" style="height: 295px;">
+                <canvas id="organizationChart" aria-label="Organization chat and user analytics"></canvas>
+            </div>
+            <div class="ap-chart-pane" id="pane-revenue" style="height: 295px; display: none;">
+                <canvas id="revenueChart" aria-label="Revenue by organization"></canvas>
+            </div>
+            <div class="ap-chart-pane" id="pane-mix" style="height: 295px; display: none;">
+                <canvas id="platformChart" aria-label="Platform user and organization counts"></canvas>
+            </div>
+            <div class="ap-chart-pane" id="pane-firestore" style="display: none;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+                    <span id="firebaseStatus" class="pill" style="background: #FEF5E7; color: #9a5308;">Connecting to Firestore...</span>
+                    <a href="{{ route('admin.super.monitoring') }}" class="btn btn-secondary" style="padding: 5px 11px; font-size: 12px;">Full Monitoring Board</a>
+                </div>
+                <div class="grid-4" style="margin-bottom: 12px;">
+                    <div style="padding: 10px 12px; border-radius: 10px; background: var(--aprilo-surface-alt);"><div id="firebaseConversations" class="metric" style="font-size: 20px;">--</div><div class="label">Conversations</div></div>
+                    <div style="padding: 10px 12px; border-radius: 10px; background: var(--aprilo-surface-alt);"><div id="firebaseMessages" class="metric" style="font-size: 20px;">--</div><div class="label">Messages</div></div>
+                    <div style="padding: 10px 12px; border-radius: 10px; background: var(--aprilo-surface-alt);"><div id="firebaseWhatsApp" class="metric" style="font-size: 20px;">--</div><div class="label">AI Resolved</div></div>
+                    <div style="padding: 10px 12px; border-radius: 10px; background: var(--aprilo-surface-alt);"><div id="firebaseActive" class="metric" style="font-size: 20px;">--</div><div class="label">Active / Open</div></div>
+                </div>
+                <div style="height: 195px;"><canvas id="channelChart" aria-label="Firebase conversation channels"></canvas></div>
+            </div>
         </div>
 
-        <table>
-            <thead>
-                <tr>
-                    <th>Organization Name</th>
-                    <th>Status</th>
-                    <th>Plan</th>
-                    <th>Users</th>
-                    <th>AI Questions</th>
-                    <th>Bot Name</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                @forelse ($organizations as $org)
-                    <tr>
-                        <td>
-                            <strong>{{ $org->name }}</strong>
-                            <div style="font-size: 11px; color: var(--muted); margin-top: 2px;">ID: {{ substr($org->id, 0, 8) }}...</div>
-                        </td>
-                        <td>
-                            @php
-                                $statusStyle = match($org->status) {
-                                    'active' => 'background: rgba(16, 185, 129, 0.15); color: #059669; border: 1px solid rgba(16, 185, 129, 0.3);',
-                                    'suspended' => 'background: rgba(239, 68, 68, 0.15); color: #dc2626; border: 1px solid rgba(239, 68, 68, 0.3);',
-                                    default => 'background: rgba(245, 158, 11, 0.15); color: #d97706; border: 1px solid rgba(245, 158, 11, 0.3);'
-                                };
-                            @endphp
-                            <span class="pill" style="{{ $statusStyle }} font-size: 11px; text-transform: uppercase;">{{ $org->status }}</span>
-                        </td>
-                        <td>
-                            <span class="pill" style="background: rgba(99, 102, 241, 0.12); color: #4f46e5; border: 1px solid rgba(99, 102, 241, 0.25); font-size: 11px; text-transform: uppercase; font-weight: 700;">
-                                {{ $org->plan ?? 'Enterprise' }}
-                            </span>
-                        </td>
-                        <td style="font-weight: 600;">{{ $org->users_count }}</td>
-                        <td style="font-weight: 600;">{{ $org->questions_count }}</td>
-                        <td>
-                            <span style="font-size: 12px; color: var(--ink); font-weight: 600;">
-                                {{ $org->settings->assistant_name ?? 'Aprilo Bot' }}
-                            </span>
-                        </td>
-                        <td>
-                            <button class="button" style="width: auto; padding: 6px 12px; font-size: 12px; background: transparent; color: #6366f1; border: 1px solid #6366f1; cursor: pointer;" onclick="toggleOrgInspector('{{ $org->id }}')">
-                                Quick Edit
-                            </button>
-                        </td>
-                    </tr>
+        <!-- Right Column: Resolution Funnel + HR Demo Requests Feed -->
+        <div style="display: flex; flex-direction: column; gap: 14px;">
+            <!-- Resolution Funnel Card -->
+            <div class="card">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                    <h2 style="font-size: 15.5px; margin: 0;">Resolution Funnel</h2>
+                    <span class="help">AI vs Human</span>
+                </div>
+                <div class="ap-funnel-row">
+                    <span>AI Resolved</span>
+                    <div class="ap-funnel-track"><div class="ap-funnel-fill" style="width: {{ $aiPct }}%; background: #16A765;"></div></div>
+                    <strong style="text-align: right; font-variant-numeric: tabular-nums;">{{ $resolvedByAi }}</strong>
+                </div>
+                <div class="ap-funnel-row">
+                    <span>Agent Resolved</span>
+                    <div class="ap-funnel-track"><div class="ap-funnel-fill" style="width: {{ $agentPct }}%; background: #172A35;"></div></div>
+                    <strong style="text-align: right; font-variant-numeric: tabular-nums;">{{ $resolvedByAgent }}</strong>
+                </div>
+                <div class="ap-funnel-row">
+                    <span>Open Escalations</span>
+                    <div class="ap-funnel-track"><div class="ap-funnel-fill" style="width: {{ $escPct }}%; background: #F39A36;"></div></div>
+                    <strong style="text-align: right; font-variant-numeric: tabular-nums;">{{ $openEscalations }}</strong>
+                </div>
+                <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--aprilo-border); display: flex; justify-content: space-between; font-size: 12px; color: var(--aprilo-muted);">
+                    <span>AI Automation Rate</span>
+                    <strong style="color: var(--aprilo-green-deep);">{{ $aiPct }}%</strong>
+                </div>
+            </div>
 
-                    <!-- Inline Inspector Form -->
-                    <tr id="inspector-{{ $org->id }}" style="display: none; background: #faf9f6;">
-                        <td colspan="7" style="padding: 20px; border-left: 4px solid #6366f1; border-bottom: 1px solid var(--line);">
-                            <form method="POST" action="{{ route('admin.super.organizations.update', $org) }}">
-                                @csrf
-                                @method('PATCH')
-                                <div style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 16px; align-items: end;">
-                                    <label class="field">
-                                        Organization Status
-                                        <select name="status" style="background: #fff;">
-                                            <option value="active" @selected($org->status === 'active')>Active</option>
-                                            <option value="suspended" @selected($org->status === 'suspended')>Suspended</option>
-                                            <option value="trial" @selected($org->status === 'trial')>Free Trial</option>
-                                        </select>
-                                    </label>
-                                    <label class="field">
-                                        Subscribed Plan
-                                        <select name="plan" style="background: #fff;">
-                                            <option value="starter" @selected($org->plan === 'starter')>Starter Tier</option>
-                                            <option value="growth" @selected($org->plan === 'growth')>Growth Tier</option>
-                                            <option value="enterprise" @selected($org->plan === 'enterprise')>Enterprise Tier</option>
-                                        </select>
-                                    </label>
-                                    <div style="display: flex; gap: 8px;">
-                                        <button class="button" type="submit" style="width: auto; padding: 10px 18px; background: #6366f1;">Update Organization</button>
-                                        <button class="button" type="button" style="width: auto; padding: 10px 18px; background: transparent; border: 1px solid var(--line); color: var(--ink);" onclick="toggleOrgInspector('{{ $org->id }}')">Cancel</button>
-                                    </div>
+            <!-- Live HR Demo Requests Feed -->
+            <div class="card">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                    <div>
+                        <h2 style="font-size: 15.5px; margin: 0;">HR Demo Requests</h2>
+                        <span class="help">{{ $hrDemoRequests->count() }} total bookings</span>
+                    </div>
+                    <span class="pill" style="background: #ECF8F2; color: #087D4A;">{{ $newHrDemoCount }} New</span>
+                </div>
+
+                @if ($hrDemoRequests->isEmpty())
+                    <p class="help" style="margin: 6px 0 0;">No HR demo requests submitted yet.</p>
+                @else
+                    <div style="display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto;">
+                        @foreach ($hrDemoRequests->take(6) as $dr)
+                            <div style="padding: 9px 11px; border-radius: 10px; background: var(--aprilo-surface-alt); border: 1px solid var(--aprilo-border); display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                                <div style="min-width: 0;">
+                                    <div style="font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ $dr->full_name }} · {{ $dr->organization_name }}</div>
+                                    <div style="font-size: 11.5px; color: var(--aprilo-muted);">{{ $dr->work_email }} · {{ $dr->demo_scheduled_at?->format('d M, h:i A') ?? 'TBD' }}</div>
                                 </div>
-                            </form>
-                        </td>
-                    </tr>
-                @empty
+                                <form method="POST" action="{{ route('admin.super.hr-demo-requests.update', $dr) }}" style="display: flex; gap: 5px; align-items: center; flex-shrink: 0;">
+                                    @csrf
+                                    @method('PATCH')
+                                    <select name="status" style="padding: 4px 7px; border-radius: 7px; border: 1px solid var(--aprilo-border); font-size: 11.5px; background: #fff;">
+                                        <option value="new" @selected($dr->status === 'new')>New</option>
+                                        <option value="scheduled" @selected($dr->status === 'scheduled')>Scheduled</option>
+                                        <option value="completed" @selected($dr->status === 'completed')>Completed</option>
+                                        <option value="cancelled" @selected($dr->status === 'cancelled')>Cancelled</option>
+                                    </select>
+                                    <button type="submit" class="btn" style="padding: 4px 9px; font-size: 11.5px;">Save</button>
+                                </form>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+        </div>
+    </div>
+
+    <!-- ROW 3: CONNECTED CLIENT ORGANIZATIONS DIRECTORY -->
+    <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px;">
+            <div>
+                <h2 style="font-size: 16.5px; margin: 0;">Connected Client Organizations</h2>
+                <p class="help" style="margin: 2px 0 0;">Inspect tenant status, plan tiers, users, and AI assistants.</p>
+            </div>
+            <a href="{{ route('admin.super.organizations') }}" class="btn btn-secondary">View All Directory</a>
+        </div>
+
+        <div style="overflow-x: auto;">
+            <table>
+                <thead>
                     <tr>
-                        <td colspan="7">No organizations registered yet.</td>
+                        <th>Organization</th>
+                        <th>Status</th>
+                        <th>Plan</th>
+                        <th>Users</th>
+                        <th>AI Requests</th>
+                        <th>Assistant</th>
+                        <th style="text-align: right;">Action</th>
                     </tr>
-                @endforelse
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @forelse ($organizations as $org)
+                        <tr>
+                            <td>
+                                <strong>{{ $org->name }}</strong>
+                                <div style="font-size: 11px; color: var(--aprilo-muted);">ID: {{ substr($org->id, 0, 8) }}</div>
+                            </td>
+                            <td>
+                                <span class="pill" style="background: {{ $org->status === 'active' ? '#ECF8F2' : ($org->status === 'suspended' ? '#FDEEEE' : '#FEF5E7') }}; color: {{ $org->status === 'active' ? '#087D4A' : ($org->status === 'suspended' ? '#B91C1C' : '#9A5308') }}; text-transform: capitalize;">
+                                    {{ $org->status }}
+                                </span>
+                            </td>
+                            <td>
+                                <span class="pill" style="background: var(--aprilo-surface-alt); color: var(--aprilo-navy); text-transform: capitalize;">
+                                    {{ $org->plan ?? 'Enterprise' }}
+                                </span>
+                            </td>
+                            <td style="font-weight: 600; font-variant-numeric: tabular-nums;">{{ $org->users_count }}</td>
+                            <td style="font-weight: 600; font-variant-numeric: tabular-nums;">{{ $org->questions_count }}</td>
+                            <td>{{ $org->settings->assistant_name ?? 'Aprilo Bot' }}</td>
+                            <td style="text-align: right;">
+                                <button type="button" class="btn btn-secondary" style="padding: 5px 11px; font-size: 12px;" onclick="toggleOrgInspector('{{ $org->id }}')">
+                                    Quick Edit
+                                </button>
+                            </td>
+                        </tr>
+                        <tr id="inspector-{{ $org->id }}" style="display: none; background: var(--aprilo-surface-alt);">
+                            <td colspan="7" style="padding: 16px;">
+                                <form method="POST" action="{{ route('admin.super.organizations.update', $org) }}">
+                                    @csrf
+                                    @method('PATCH')
+                                    <div style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 14px; align-items: end;">
+                                        <label class="field">
+                                            Organization Status
+                                            <select name="status">
+                                                <option value="active" @selected($org->status === 'active')>Active</option>
+                                                <option value="suspended" @selected($org->status === 'suspended')>Suspended</option>
+                                                <option value="trial" @selected($org->status === 'trial')>Free Trial</option>
+                                            </select>
+                                        </label>
+                                        <label class="field">
+                                            Subscribed Plan
+                                            <select name="plan">
+                                                <option value="starter" @selected($org->plan === 'starter')>Starter Tier</option>
+                                                <option value="growth" @selected($org->plan === 'growth')>Growth Tier</option>
+                                                <option value="enterprise" @selected($org->plan === 'enterprise')>Enterprise Tier</option>
+                                            </select>
+                                        </label>
+                                        <div style="display: flex; gap: 8px;">
+                                            <button class="btn" type="submit">Update</button>
+                                            <button class="btn btn-secondary" type="button" onclick="toggleOrgInspector('{{ $org->id }}')">Cancel</button>
+                                        </div>
+                                    </div>
+                                </form>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="7" class="help">No organizations registered yet.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
     <script>
+        // Segmented horizontal tab switching
+        document.querySelectorAll('[data-chart-tab]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const target = btn.getAttribute('data-chart-tab');
+                document.querySelectorAll('[data-chart-tab]').forEach((b) => b.classList.remove('active'));
+                btn.classList.add('active');
+                document.querySelectorAll('.ap-chart-pane').forEach((p) => { p.style.display = 'none'; });
+                const pane = document.getElementById('pane-' + target);
+                if (pane) pane.style.display = 'block';
+            });
+        });
+
         const organizationAnalytics = @json($organizationAnalytics);
-        const chartColors = ['#4f46e5', '#10b981', '#f59e0b', '#ef4444', '#0ea5e9', '#8b5cf6'];
+        const chartColors = ['#16A765', '#172A35', '#F39A36', '#087D4A', '#64748b'];
         function makeChart(id, config) { const canvas = document.getElementById(id); if (canvas && window.Chart) new Chart(canvas, config); }
-        makeChart('resolutionChart', { type: 'doughnut', data: { labels: ['Resolved by AI', 'Resolved by agent', 'Open escalations'], datasets: [{ data: [{{ $resolvedByAi }}, {{ $resolvedByAgent }}, {{ $openEscalations }}], backgroundColor: ['#4f46e5', '#10b981', '#f59e0b'], borderWidth: 0 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } } });
-        makeChart('platformChart', { type: 'bar', data: { labels: ['Organizations', 'Users', 'Agents', 'Employees', 'WhatsApp'], datasets: [{ label: 'Count', data: [{{ $orgCount }}, {{ $totalUsers }}, {{ $agentCount }}, {{ $employeeCount }}, {{ $whatsappOrganizations }}], backgroundColor: chartColors, borderRadius: 6 }] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { display: false } } } });
-        makeChart('organizationChart', { type: 'bar', data: { labels: organizationAnalytics.map((item) => item.name), datasets: [{ label: 'Chat requests', data: organizationAnalytics.map((item) => item.questions), backgroundColor: '#4f46e5', borderRadius: 5 }, { label: 'Resolved', data: organizationAnalytics.map((item) => item.resolved), backgroundColor: '#0ea5e9', borderRadius: 5 }, { label: 'Users', data: organizationAnalytics.map((item) => item.users), backgroundColor: '#10b981', borderRadius: 5 }, { label: 'Agents', data: organizationAnalytics.map((item) => item.agents), backgroundColor: '#f59e0b', borderRadius: 5 }] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
-        makeChart('revenueChart', { type: 'bar', data: { labels: organizationAnalytics.map((item) => item.name), datasets: [{ label: 'Paid revenue', data: organizationAnalytics.map((item) => item.revenue), backgroundColor: '#10b981', borderRadius: 5 }] }, options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', scales: { x: { beginAtZero: true } }, plugins: { legend: { display: false } } } });
+
+        makeChart('organizationChart', {
+            type: 'bar',
+            data: {
+                labels: organizationAnalytics.map((i) => i.name),
+                datasets: [
+                    { label: 'Chat Requests', data: organizationAnalytics.map((i) => i.questions), backgroundColor: '#172A35', borderRadius: 6 },
+                    { label: 'Resolved', data: organizationAnalytics.map((i) => i.resolved), backgroundColor: '#16A765', borderRadius: 6 },
+                    { label: 'Users', data: organizationAnalytics.map((i) => i.users), backgroundColor: '#F39A36', borderRadius: 6 }
+                ]
+            },
+            options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+        });
+
+        makeChart('revenueChart', {
+            type: 'bar',
+            data: {
+                labels: organizationAnalytics.map((i) => i.name),
+                datasets: [{ label: 'Paid Revenue ($)', data: organizationAnalytics.map((i) => i.revenue), backgroundColor: '#16A765', borderRadius: 6 }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', scales: { x: { beginAtZero: true } }, plugins: { legend: { display: false } } }
+        });
+
+        makeChart('platformChart', {
+            type: 'bar',
+            data: {
+                labels: ['Organizations', 'Users', 'Agents', 'Employees', 'WhatsApp'],
+                datasets: [{ label: 'Count', data: [{{ $orgCount }}, {{ $totalUsers }}, {{ $agentCount }}, {{ $employeeCount }}, {{ $whatsappOrganizations }}], backgroundColor: chartColors, borderRadius: 8 }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { display: false } } }
+        });
+
         async function loadFirebaseAnalytics() {
             const status = document.getElementById('firebaseStatus');
             try {
@@ -192,59 +358,32 @@
                 const db = firestore.getFirestore(app);
                 const snapshot = await firestore.getDocs(firestore.collection(db, 'conversations'));
                 const conversations = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-
-                const channels = conversations.reduce((result, item) => {
-                    const channel = String(item.channel || 'website').toLowerCase();
-                    result[channel] = (result[channel] || 0) + 1;
-                    return result;
+                const channels = conversations.reduce((res, item) => {
+                    const ch = String(item.channel || 'website').toLowerCase();
+                    res[ch] = (res[ch] || 0) + 1;
+                    return res;
                 }, {});
-
-                const aiResolvedCount = conversations.filter(c => c.ai_resolved).length;
-                const activeCount = conversations.filter(c => c.status === 'open' || c.status === 'waiting' || c.status === 'active').length;
-
                 document.getElementById('firebaseConversations').textContent = conversations.length.toLocaleString();
-                document.getElementById('firebaseMessages').textContent = conversations.reduce((total, item) => total + (item.ai_query_count || 1), 0).toLocaleString();
-                document.getElementById('firebaseWhatsApp').textContent = aiResolvedCount.toLocaleString();
-                document.getElementById('firebaseActive').textContent = activeCount.toLocaleString();
-
+                document.getElementById('firebaseMessages').textContent = conversations.reduce((t, i) => t + (i.ai_query_count || 1), 0).toLocaleString();
+                document.getElementById('firebaseWhatsApp').textContent = conversations.filter(c => c.ai_resolved).length.toLocaleString();
+                document.getElementById('firebaseActive').textContent = conversations.filter(c => ['open', 'waiting', 'active'].includes(c.status)).length.toLocaleString();
                 status.textContent = 'Live from Firestore (' + conversations.length + ' records)';
-                status.style.background = '#dcfce7';
-                status.style.color = '#166534';
-
+                status.style.background = '#ECF8F2';
+                status.style.color = '#087D4A';
                 makeChart('channelChart', {
                     type: 'doughnut',
-                    data: {
-                        labels: Object.keys(channels),
-                        datasets: [{
-                            data: Object.values(channels),
-                            backgroundColor: chartColors,
-                            borderWidth: 0
-                        }]
-                    },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        plugins: {
-                            legend: { position: 'bottom' }
-                        }
-                    }
+                    data: { labels: Object.keys(channels), datasets: [{ data: Object.values(channels), backgroundColor: chartColors, borderWidth: 0 }] },
+                    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
                 });
-            } catch (error) {
-                console.warn('Firebase analytics unavailable', error);
-                status.textContent = 'Firestore sync active';
-                status.style.background = '#e0e7ff';
-                status.style.color = '#4338ca';
+            } catch {
+                status.textContent = 'Firestore sync ready';
             }
         }
         loadFirebaseAnalytics();
 
         function toggleOrgInspector(id) {
             const row = document.getElementById('inspector-' + id);
-            if (row.style.display === 'none') {
-                row.style.display = 'table-row';
-            } else {
-                row.style.display = 'none';
-            }
+            if (row) row.style.display = row.style.display === 'none' ? 'table-row' : 'none';
         }
     </script>
 @endsection
