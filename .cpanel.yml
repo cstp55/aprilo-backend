@@ -1,0 +1,11 @@
+---
+deployment:
+  tasks:
+    # cPanel native Git Version Control deployment (repo root -> product/backend)
+    - export DEPLOYPATH=/home/apriezvl/app.apriloinfotech.com
+    - /bin/mkdir -p $DEPLOYPATH
+    - /bin/rsync -av --exclude='.git' --exclude='.github' --exclude='node_modules' --exclude='.env' --exclude='prod.env' --exclude='storage/logs/*' --exclude='storage/framework/sessions/*' --exclude='storage/framework/cache/*' product/backend/ $DEPLOYPATH/
+    - cd $DEPLOYPATH && /usr/local/bin/ea-php83 artisan migrate --force || true
+    - cd $DEPLOYPATH && /usr/local/bin/ea-php83 artisan config:cache || true
+    - cd $DEPLOYPATH && /usr/local/bin/ea-php83 artisan route:cache || true
+    - cd $DEPLOYPATH && /usr/local/bin/ea-php83 artisan view:cache || true

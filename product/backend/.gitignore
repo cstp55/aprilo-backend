@@ -1,8 +1,14 @@
 *.log
 .DS_Store
 .env
-.env.backup
-.env.production
+.env.*
+!.env.example
+!.env.demo.example
+prod.env
+*.zip
+/storage/app/firebase-service-account.json
+/storage/app/firebase/service-account.json
+/firebase-service-account.json
 .phpactor.json
 .phpunit.result.cache
 /.codex

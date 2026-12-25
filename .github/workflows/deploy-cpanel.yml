@@ -1,0 +1,216 @@
+name: Deploy Aprilo Backend to cPanel
+
+on:
+  push:
+    branches:
+      - main
+      - demo
+    paths:
+      - "product/backend/**"
+      - ".github/workflows/deploy-cpanel.yml"
+      - ".cpanel.yml"
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: "Deployment target (production = app.apriloinfotech.com, demo = demo.apriloinfotech.com)"
+        required: true
+        default: "production"
+        type: choice
+        options:
+          - production
+          - demo
+      seed_demo:
+        description: "Run DemoShowcaseSeeder after deploy (only for demo environment)"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: deploy-cpanel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-verify:
+    name: Build Assets & Verify PHP
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: product/backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, xml, bcmath, curl, pdo_mysql, pdo_sqlite, zip, gd
+          coverage: none
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: product/backend/package-lock.json
+
+      - name: Validate composer.json
+        run: composer validate --no-check-publish --strict || true
+
+      - name: Install Composer dependencies (production)
+        run: composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
+
+      - name: PHP syntax check (app, routes, database)
+        run: |
+          find app routes database -name "*.php" -print0 | xargs -0 -n1 php -l
+
+      - name: Install NPM dependencies & build Vite assets
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Package deployment bundle (excludes .env, storage logs, node_modules, git)
+        run: |
+          tar --exclude='.git' \
+              --exclude='.github' \
+              --exclude='node_modules' \
+              --exclude='tests' \
+              --exclude='.env' \
+              --exclude='prod.env' \
+              --exclude='*.zip' \
+              --exclude='storage/logs/*' \
+              --exclude='storage/framework/cache/data/*' \
+              --exclude='storage/framework/sessions/*' \
+              --exclude='storage/framework/views/*' \
+              -czf release.tar.gz .
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aprilo-backend-release
+          path: product/backend/release.tar.gz
+          retention-days: 3
+
+  deploy-production:
+    name: Deploy to cPanel Production (app.apriloinfotech.com)
+    needs: build-and-verify
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.target_env == 'production')
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Download release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: aprilo-backend-release
+
+      - name: Deploy via SSH to cPanel (Primary Method)
+        if: ${{ secrets.CPANEL_SSH_HOST != '' }}
+        env:
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '22' }}
+          DEPLOY_PATH: ${{ secrets.CPANEL_PROD_PATH }}
+          PHP_BIN: ${{ secrets.CPANEL_PHP_BIN || 'php' }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.CPANEL_SSH_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -p "$SSH_PORT" "$SSH_HOST" >> ~/.ssh/known_hosts
+
+          scp -P "$SSH_PORT" release.tar.gz "${SSH_USER}@${SSH_HOST}:${DEPLOY_PATH}/release.tar.gz"
+
+          ssh -p "$SSH_PORT" "${SSH_USER}@${SSH_HOST}" bash -s <<EOF
+            set -e
+            cd "${DEPLOY_PATH}"
+            ${PHP_BIN} artisan down --retry=30 || true
+            tar -xzf release.tar.gz
+            rm -f release.tar.gz
+            mkdir -p storage/framework/{cache,sessions,views} storage/logs bootstrap/cache
+            chmod -R 775 storage bootstrap/cache
+            ${PHP_BIN} artisan migrate --force
+            ${PHP_BIN} artisan storage:link || true
+            ${PHP_BIN} artisan config:cache
+            ${PHP_BIN} artisan route:cache
+            ${PHP_BIN} artisan view:cache
+            ${PHP_BIN} artisan queue:restart || true
+            ${PHP_BIN} artisan up
+            echo "Production deploy complete!"
+          EOF
+
+      - name: Extract release bundle for FTPS fallback
+        if: ${{ secrets.CPANEL_SSH_HOST == '' && secrets.CPANEL_FTP_SERVER != '' }}
+        run: |
+          mkdir -p dist-ftp
+          tar -xzf release.tar.gz -C dist-ftp
+
+      - name: Deploy via FTPS to cPanel (Fallback if SSH not enabled)
+        if: ${{ secrets.CPANEL_SSH_HOST == '' && secrets.CPANEL_FTP_SERVER != '' }}
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.CPANEL_FTP_SERVER }}
+          username: ${{ secrets.CPANEL_FTP_USERNAME }}
+          password: ${{ secrets.CPANEL_FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: ./dist-ftp/
+          server-dir: ${{ secrets.CPANEL_PROD_FTP_DIR || '/app.apriloinfotech.com/' }}
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            **/.env
+            **/prod.env
+            **/storage/logs/**
+            **/storage/framework/sessions/**
+            **/storage/framework/cache/**
+            **/storage/framework/views/**
+
+  deploy-demo:
+    name: Deploy to cPanel Demo (demo.apriloinfotech.com)
+    needs: build-and-verify
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/demo') || (github.event_name == 'workflow_dispatch' && inputs.target_env == 'demo')
+    runs-on: ubuntu-latest
+    environment: demo
+
+    steps:
+      - name: Download release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: aprilo-backend-release
+
+      - name: Deploy Demo Environment via SSH to cPanel
+        if: ${{ secrets.CPANEL_SSH_HOST != '' && secrets.CPANEL_DEMO_PATH != '' }}
+        env:
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '22' }}
+          DEPLOY_PATH: ${{ secrets.CPANEL_DEMO_PATH }}
+          PHP_BIN: ${{ secrets.CPANEL_PHP_BIN || 'php' }}
+          SEED_DEMO: ${{ inputs.seed_demo || false }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.CPANEL_SSH_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -p "$SSH_PORT" "$SSH_HOST" >> ~/.ssh/known_hosts
+
+          scp -P "$SSH_PORT" release.tar.gz "${SSH_USER}@${SSH_HOST}:${DEPLOY_PATH}/release.tar.gz"
+
+          ssh -p "$SSH_PORT" "${SSH_USER}@${SSH_HOST}" bash -s <<EOF
+            set -e
+            cd "${DEPLOY_PATH}"
+            tar -xzf release.tar.gz
+            rm -f release.tar.gz
+            mkdir -p storage/framework/{cache,sessions,views} storage/logs bootstrap/cache
+            chmod -R 775 storage bootstrap/cache
+            ${PHP_BIN} artisan migrate --force
+            if [ "${SEED_DEMO}" = "true" ]; then
+              ${PHP_BIN} artisan db:seed --class=DemoShowcaseSeeder --force
+            fi
+            ${PHP_BIN} artisan storage:link || true
+            ${PHP_BIN} artisan config:cache
+            ${PHP_BIN} artisan route:cache
+            ${PHP_BIN} artisan view:cache
+            ${PHP_BIN} artisan queue:restart || true
+            echo "Demo environment deploy complete!"
+          EOF
