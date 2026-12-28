@@ -302,8 +302,18 @@ Route::prefix('v1/hr')->middleware('auth:sanctum')->group(function (): void {
 
     Route::get('/sources', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'index'])
         ->middleware('permission:hr.jobs.view,hr.dashboard.view');
+    Route::post('/sources/plugins', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'storePlugin'])
+        ->middleware('permission:hr.jobs.create,hr.candidates.manage,hr.dashboard.view');
+    Route::post('/sources/web-search', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'runWebSearch'])
+        ->middleware('permission:hr.candidates.manage,hr.jobs.create,hr.dashboard.view');
+    Route::put('/sources/{sourceConnection}', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'update'])
+        ->middleware('permission:hr.jobs.create,hr.candidates.manage,hr.dashboard.view');
     Route::post('/sources/{sourceConnection}/test', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'test'])
-        ->middleware('permission:hr.jobs.create,hr.candidates.manage');
+        ->middleware('permission:hr.jobs.create,hr.candidates.manage,hr.dashboard.view');
+    Route::post('/sources/{sourceConnection}/ingest', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'ingest'])
+        ->middleware('permission:hr.candidates.manage,hr.jobs.create,hr.dashboard.view');
+    Route::delete('/sources/{sourceConnection}', [\App\Http\Controllers\Api\V1\Hr\SourceConnectionController::class, 'destroy'])
+        ->middleware('permission:hr.jobs.create,hr.dashboard.view');
 
     // Workflow Studio (Multi-Pipeline Visual Node Builder & SuperAdmin Plugins) & Big-Data Employee Directory
     Route::get('/workflows-studio', [\App\Http\Controllers\Api\V1\Hr\WorkflowStudioController::class, 'index'])
@@ -431,3 +441,88 @@ Route::prefix('v1/hr/public')->group(function (): void {
     Route::post('/offers/{acceptanceToken}/respond', [\App\Http\Controllers\Api\V1\Hr\PublicCareerPortalController::class, 'respondOffer'])
         ->middleware('throttle:20,1');
 });
+
+// Aprilo Sales v1.0 Versioned REST API (/api/v1/sales/*)
+Route::prefix('v1/sales')->middleware('auth:sanctum')->group(function (): void {
+    // Phase 1: Sales Inbox & Human Takeover
+    Route::get('/conversations', [\App\Http\Controllers\Api\V1\Sales\SalesInboxController::class, 'index']);
+    Route::get('/conversations/{id}', [\App\Http\Controllers\Api\V1\Sales\SalesInboxController::class, 'show']);
+    Route::patch('/conversations/{id}', [\App\Http\Controllers\Api\V1\Sales\SalesInboxController::class, 'update']);
+    Route::post('/conversations/{id}/reply', [\App\Http\Controllers\Api\V1\Sales\SalesInboxController::class, 'reply']);
+
+    // Phase 1: Kanban Pipeline
+    Route::get('/deals', [\App\Http\Controllers\Api\V1\Sales\SalesPipelineController::class, 'index']);
+    Route::patch('/deals/{id}', [\App\Http\Controllers\Api\V1\Sales\SalesPipelineController::class, 'update']);
+
+    // Phase 1: Hybrid AI Qualification Flows
+    Route::get('/flows', [\App\Http\Controllers\Api\V1\Sales\SalesFlowController::class, 'index']);
+    Route::patch('/flows/{id}', [\App\Http\Controllers\Api\V1\Sales\SalesFlowController::class, 'update']);
+
+    // Phase 1: Channels & Outbound Webhooks
+    Route::get('/channels', [\App\Http\Controllers\Api\V1\Sales\SalesChannelController::class, 'index']);
+    Route::post('/channels/whatsapp', [\App\Http\Controllers\Api\V1\Sales\SalesChannelController::class, 'saveWhatsApp']);
+    Route::post('/channels/webhooks', [\App\Http\Controllers\Api\V1\Sales\SalesChannelController::class, 'storeWebhook']);
+
+    // Phase 2: WhatsApp Broadcast Campaigns
+    Route::get('/campaigns', [\App\Http\Controllers\Api\V1\Sales\SalesCampaignController::class, 'index']);
+    Route::post('/campaigns', [\App\Http\Controllers\Api\V1\Sales\SalesCampaignController::class, 'store']);
+    Route::post('/campaigns/{id}/dispatch', [\App\Http\Controllers\Api\V1\Sales\SalesCampaignController::class, 'dispatch']);
+
+    // Phase 2: Automated Follow-Up Drip Sequences
+    Route::get('/drips', [\App\Http\Controllers\Api\V1\Sales\SalesDripController::class, 'index']);
+    Route::post('/drips', [\App\Http\Controllers\Api\V1\Sales\SalesDripController::class, 'store']);
+    Route::patch('/drips/{id}', [\App\Http\Controllers\Api\V1\Sales\SalesDripController::class, 'update']);
+    Route::post('/drips/run-due', [\App\Http\Controllers\Api\V1\Sales\SalesDripController::class, 'runDue']);
+
+    // Phase 2: Conversion & ROI Analytics
+    Route::get('/analytics/summary', [\App\Http\Controllers\Api\V1\Sales\SalesAnalyticsController::class, 'summary']);
+
+    // Phase 3: Visual Automation Rules & Shopify/Magento 2 Connectors
+    Route::get('/automations', [\App\Http\Controllers\Api\V1\Sales\SalesWorkflowController::class, 'index']);
+    Route::post('/automations', [\App\Http\Controllers\Api\V1\Sales\SalesWorkflowController::class, 'store']);
+    Route::patch('/automations/{id}', [\App\Http\Controllers\Api\V1\Sales\SalesWorkflowController::class, 'update']);
+    Route::delete('/automations/{id}', [\App\Http\Controllers\Api\V1\Sales\SalesWorkflowController::class, 'destroy']);
+
+    Route::get('/commerce/connections', [\App\Http\Controllers\Api\V1\Sales\SalesCommerceController::class, 'index']);
+    Route::post('/commerce/connections', [\App\Http\Controllers\Api\V1\Sales\SalesCommerceController::class, 'store']);
+});
+
+// Public & Signed Aprilo Sales Webhooks + Embeddable Web Widget + Product Catalog
+Route::prefix('v1/sales')->group(function (): void {
+    Route::get('/catalog', [\App\Http\Controllers\Api\V1\Sales\SalesCommerceController::class, 'catalog']);
+    Route::get('/webhooks/whatsapp/{organizationId}', [\App\Http\Controllers\Api\V1\Sales\SalesWebhookController::class, 'verifyWhatsApp']);
+    Route::post('/webhooks/whatsapp/{organizationId}', [\App\Http\Controllers\Api\V1\Sales\SalesWebhookController::class, 'handleWhatsApp']);
+    Route::post('/webhooks/inbound/{organizationId}', [\App\Http\Controllers\Api\V1\Sales\SalesWebhookController::class, 'handleInboundLead'])
+        ->middleware('throttle:120,1');
+    Route::post('/webhooks/meta-leads/{organizationId}', [\App\Http\Controllers\Api\V1\Sales\SalesWebhookController::class, 'handleMetaLeadAd'])
+        ->middleware('throttle:120,1');
+    Route::post('/webhooks/shopify/{organizationId}', [\App\Http\Controllers\Api\V1\Sales\SalesCommerceController::class, 'handleShopifyWebhook'])
+        ->middleware('throttle:120,1');
+    Route::post('/webhooks/magento/{organizationId}', [\App\Http\Controllers\Api\V1\Sales\SalesCommerceController::class, 'handleMagentoWebhook'])
+        ->middleware('throttle:120,1');
+    Route::post('/widget/messages', [\App\Http\Controllers\Api\V1\Sales\SalesWebhookController::class, 'handleWidgetMessage'])
+        ->middleware('throttle:60,1');
+});
+
+// =========================================================================
+// APRILO E-COMMERCE OS (/api/v1/commerce/*) — Strictly isolated to aprilo-ecommerce
+// =========================================================================
+Route::prefix('v1/commerce')->group(function (): void {
+    // Public Machine-Readable Agentic Catalog Feed (Schema.org JSON-LD + MCP) & White-Label App Config
+    Route::get('/{orgSlug}/agent-catalog.json', [\App\Http\Controllers\Api\V1\Commerce\AgenticCatalogController::class, 'publicAgentCatalog'])
+        ->middleware('throttle:120,1');
+    Route::get('/{orgSlug}/app-config', [\App\Http\Controllers\Api\V1\Commerce\AgenticCatalogController::class, 'publicAppConfig'])
+        ->middleware('throttle:120,1');
+
+    // Authenticated Tenant PIM & White-Label Store App Management
+    Route::middleware('auth:sanctum')->group(function (): void {
+        Route::get('/pim/products', [\App\Http\Controllers\Api\V1\Commerce\AgenticCatalogController::class, 'index']);
+        Route::post('/pim/products', [\App\Http\Controllers\Api\V1\Commerce\AgenticCatalogController::class, 'store']);
+        Route::post('/pim/products/{product}/enrich', [\App\Http\Controllers\Api\V1\Commerce\AgenticCatalogController::class, 'enrich']);
+        Route::put('/app-config', [\App\Http\Controllers\Api\V1\Commerce\AgenticCatalogController::class, 'upsertAppConfig']);
+    });
+});
+
+// Public Website & Campaign Demo Lead Ingestion (Mirrors Firestore `leads` into MySQL `marketing_leads` for Super Admin Dashboard)
+Route::post('/public/website-leads', [\App\Http\Controllers\Api\PublicWebsiteLeadController::class, 'store'])
+    ->middleware('throttle:60,1');

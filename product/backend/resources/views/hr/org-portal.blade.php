@@ -397,24 +397,13 @@
                 </div>
                 <div class="grid-2">
                     <div class="card">
-                        <h3 style="font-size: 15px;">Apply for Leave</h3>
-                        <form method="POST" action="{{ route('org.portal.leaves.store', ['orgSlug' => $orgSlug]) }}" class="form-stack">
-                            @csrf
-                            <label>Leave Type
-                                <select class="select" name="leave_type_id">
-                                    <option value="">General Leave</option>
-                                    @foreach ($leaveTypes as $lt)
-                                        <option value="{{ $lt->id }}">{{ $lt->name }} ({{ $lt->annual_quota }}d/yr)</option>
-                                    @endforeach
-                                </select>
-                            </label>
-                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                                <label>Start Date <input class="input" type="date" name="start_date" required></label>
-                                <label>End Date <input class="input" type="date" name="end_date" required></label>
-                            </div>
-                            <label>Reason <textarea name="reason" rows="2" required></textarea></label>
-                            <button type="submit" class="btn btn-primary">Submit Leave Request</button>
-                        </form>
+                        <h3 style="font-size: 15px; margin-bottom: 10px;">Apply for Leave (Interactive Range Calendar)</h3>
+                        @include('hr.partials.leave-range-calendar', [
+                            'calUid' => 'org_portal_leave',
+                            'formAction' => route('org.portal.leaves.store', ['orgSlug' => $orgSlug]),
+                            'leaveTypes' => $leaveTypes,
+                            'leaveBalanceMap' => $leaveBalanceMap ?? [],
+                        ])
                     </div>
                     <div class="card">
                         <h3 style="font-size: 15px;">Request Work From Home</h3>
@@ -429,17 +418,18 @@
                 <div class="card" style="margin-top: 16px;">
                     <h3 style="font-size: 15px;">My Leave History</h3>
                     <table>
-                        <thead><tr><th>Period</th><th>Type</th><th>Reason</th><th>Status</th></tr></thead>
+                        <thead><tr><th>Period</th><th>Days</th><th>Type</th><th>Reason</th><th>Status</th></tr></thead>
                         <tbody>
                         @forelse ($leaves as $lv)
                             <tr>
                                 <td>{{ $lv->start_date }} → {{ $lv->end_date }}</td>
+                                <td><strong>{{ $lv->days_count ?: 1 }}d</strong></td>
                                 <td>{{ $lv->leaveType?->name ?? 'General' }}</td>
                                 <td>{{ $lv->reason }}</td>
                                 <td><span class="pill {{ $lv->status === 'approved' ? 'pill-ok' : ($lv->status === 'rejected' ? 'pill-bad' : 'pill-warn') }}">{{ $lv->status }}</span></td>
                             </tr>
                         @empty
-                            <tr><td colspan="4" style="color: var(--muted);">No leave requests submitted yet.</td></tr>
+                            <tr><td colspan="5" style="color: var(--muted);">No leave requests submitted yet.</td></tr>
                         @endforelse
                         </tbody>
                     </table>

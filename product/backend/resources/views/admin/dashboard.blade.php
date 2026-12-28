@@ -519,6 +519,10 @@
     @if (!$isOrganizationOwner)
     <button class="tab-btn" data-tab="overview">📊 HR Overview & Analytics</button>
     @endif
+    <button class="tab-btn" data-tab="analytics">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        Analytics
+    </button>
     <button class="tab-btn" data-tab="inbox">💬 Live Chat Inbox</button>
     @if (!$isOrganizationOwner)
     <button class="tab-btn" data-tab="crm">📇 CRM Directory</button>
@@ -789,6 +793,159 @@
     </div>
 </div>
 @endif
+
+<!-- ==================== TAB: ANALYTICS (LIVE ORGANIZATION INTELLIGENCE) ==================== -->
+@php
+    $an = $analyticsData ?? [];
+    $trend = $an['daily_trend'] ?? [];
+    $maxTrend = max(1, ...array_map(fn ($d) => (int) ($d['total'] ?? 0), $trend ?: [['total' => 1]]));
+    $srcTotal = max(1, (int) ($an['total_sources'] ?? 0));
+    $srcPct = (int) round(((int) ($an['indexed_sources'] ?? 0) / $srcTotal) * 100);
+@endphp
+<div class="tab-pane" id="pane-analytics">
+    <!-- Top Animated KPI Row -->
+    <div class="grid grid-4" style="margin-bottom: 20px; gap: 14px;">
+        <div class="kpi-card" style="background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-size: 12px; font-weight: 600; color: var(--muted);">AI Resolution Rate</span>
+                <span class="ap-icon-badge sm">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                </span>
+            </div>
+            <div style="font-family: 'Outfit', sans-serif; font-size: 28px; font-weight: 800; color: #059669; margin-top: 6px;">{{ $an['ai_resolution_rate'] ?? 0 }}%</div>
+            <div style="font-size: 11.5px; color: var(--muted);">{{ $an['resolved_questions'] ?? 0 }} of {{ $an['total_questions'] ?? 0 }} questions resolved</div>
+        </div>
+
+        <div class="kpi-card" style="background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-size: 12px; font-weight: 600; color: var(--muted);">Team Time Saved</span>
+                <span class="ap-icon-badge sm blue">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                </span>
+            </div>
+            <div style="font-family: 'Outfit', sans-serif; font-size: 28px; font-weight: 800; color: #0f172a; margin-top: 6px;">{{ number_format((int) ($an['minutes_saved'] ?? 0)) }} min</div>
+            <div style="font-size: 11.5px; color: var(--muted);">{{ $an['open_escalations'] ?? 0 }} open · {{ $an['resolved_escalations'] ?? 0 }} closed escalations</div>
+        </div>
+
+        <div class="kpi-card" style="background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-size: 12px; font-weight: 600; color: var(--muted);">HR Applications</span>
+                <span class="ap-icon-badge sm violet">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+                </span>
+            </div>
+            <div style="font-family: 'Outfit', sans-serif; font-size: 28px; font-weight: 800; color: #0f172a; margin-top: 6px;">{{ $an['hr_applications'] ?? 0 }}</div>
+            <div style="font-size: 11.5px; color: var(--muted);">{{ $an['career_applications'] ?? 0 }} via Career Portal · {{ $an['hr_interviews'] ?? 0 }} interviews</div>
+        </div>
+
+        <div class="kpi-card" style="background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-size: 12px; font-weight: 600; color: var(--muted);">Workforce &amp; Billing</span>
+                <span class="ap-icon-badge sm amber">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                </span>
+            </div>
+            <div style="font-family: 'Outfit', sans-serif; font-size: 28px; font-weight: 800; color: #0f172a; margin-top: 6px;">{{ $an['employees_count'] ?? 0 }}</div>
+            <div style="font-size: 11.5px; color: var(--muted);">{{ $an['paid_invoices_count'] ?? 0 }} paid invoice(s) · ₹{{ number_format((float) ($an['paid_invoices_total'] ?? 0), 0) }}</div>
+        </div>
+    </div>
+
+    <!-- Charts & Breakdown Row -->
+    <div class="grid grid-2" style="gap: 18px; align-items: start;">
+        <!-- 7-Day Activity SVG Chart -->
+        <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+                <div style="display: flex; align-items: center; gap: 9px;">
+                    <span class="ap-icon-badge sm">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                    </span>
+                    <div>
+                        <h3 style="margin: 0; font-size: 15px;">7-Day AI Interactions Trend</h3>
+                        <div style="font-size: 12px; color: var(--muted);">Total questions vs. AI-answered per day</div>
+                    </div>
+                </div>
+                <span class="pill" style="background: #ecfdf5; color: #065f46; display: inline-flex; align-items: center; gap: 5px;">
+                    <span class="ap-live-dot"></span> Live DB
+                </span>
+            </div>
+
+            <svg viewBox="0 0 420 170" style="width: 100%; height: auto; display: block;" role="img" aria-label="7-day AI interactions chart">
+                @foreach ($trend as $idx => $pt)
+                    @php
+                        $barH = $pt['total'] > 0 ? max(12, (int) round(($pt['total'] / $maxTrend) * 110)) : 4;
+                        $ansH = $pt['answered'] > 0 ? max(8, (int) round(($pt['answered'] / $maxTrend) * 110)) : 0;
+                    @endphp
+                    <g transform="translate({{ $idx * 58 + 14 }}, 0)">
+                        <text x="20" y="14" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">{{ $pt['total'] }}</text>
+                        <rect x="6" y="22" width="28" height="110" rx="6" fill="#f1f5f9" />
+                        <rect x="6" y="{{ 22 + (110 - $barH) }}" width="28" height="{{ $barH }}" rx="6" fill="#0284c7" opacity="0.35" style="transform-box: fill-box; transform-origin: center bottom; animation: apBarGrowY 420ms ease both; animation-delay: {{ $idx * 45 }}ms;" />
+                        @if ($ansH > 0)
+                            <rect x="6" y="{{ 22 + (110 - $ansH) }}" width="28" height="{{ $ansH }}" rx="6" fill="#059669" style="transform-box: fill-box; transform-origin: center bottom; animation: apBarGrowY 460ms ease both; animation-delay: {{ $idx * 45 + 60 }}ms;" />
+                        @endif
+                        <text x="20" y="148" text-anchor="middle" font-size="10" font-weight="600" fill="#334155">{{ $pt['label'] }}</text>
+                        <text x="20" y="161" text-anchor="middle" font-size="8.5" fill="#64748b">{{ $pt['date'] }}</text>
+                    </g>
+                @endforeach
+            </svg>
+        </div>
+
+        <!-- Operational Coverage & Cross-Module Snapshot -->
+        <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+                <div style="display: flex; align-items: center; gap: 9px;">
+                    <span class="ap-icon-badge sm teal">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+                    </span>
+                    <div>
+                        <h3 style="margin: 0; font-size: 15px;">Organization Health &amp; Modules</h3>
+                        <div style="font-size: 12px; color: var(--muted);">Knowledge indexing, HR hiring &amp; approvals</div>
+                    </div>
+                </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+                <div class="ap-funnel-row">
+                    <span>Knowledge Indexed</span>
+                    <div class="ap-funnel-track"><div class="ap-funnel-fill" style="width: {{ $srcPct }}%; background: #059669;"></div></div>
+                    <strong style="text-align: right;">{{ $an['indexed_sources'] ?? 0 }}/{{ $an['total_sources'] ?? 0 }}</strong>
+                </div>
+                <div class="ap-funnel-row">
+                    <span>AI Resolution</span>
+                    <div class="ap-funnel-track"><div class="ap-funnel-fill" style="width: {{ $an['ai_resolution_rate'] ?? 0 }}%; background: #0284c7;"></div></div>
+                    <strong style="text-align: right;">{{ $an['ai_resolution_rate'] ?? 0 }}%</strong>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px;">
+                <div class="summary-item" style="padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: #f8fafc;">
+                    <div style="font-size: 11.5px; color: var(--muted);">Vector Chunks</div>
+                    <strong style="font-size: 16px;">{{ number_format((int) ($an['total_chunks'] ?? 0)) }}</strong>
+                </div>
+                <div class="summary-item" style="padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: #f8fafc;">
+                    <div style="font-size: 11.5px; color: var(--muted);">Active HR Workflows</div>
+                    <strong style="font-size: 16px;">{{ $an['active_workflows'] ?? 0 }}</strong>
+                </div>
+                <div class="summary-item" style="padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: #f8fafc;">
+                    <div style="font-size: 11.5px; color: var(--muted);">Offers Created</div>
+                    <strong style="font-size: 16px;">{{ $an['hr_offers'] ?? 0 }}</strong>
+                </div>
+                <div class="summary-item" style="padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: #f8fafc;">
+                    <div style="font-size: 11.5px; color: var(--muted);">Pending Leaves / WFH</div>
+                    <strong style="font-size: 16px;">{{ ($an['pending_leaves'] ?? 0) + ($an['pending_wfh'] ?? 0) }}</strong>
+                </div>
+            </div>
+
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px;">
+                @if (\Illuminate\Support\Facades\Route::has('admin.hr.dashboard'))
+                    <a href="{{ route('admin.hr.dashboard') }}" class="btn btn-sm" style="background: #059669; color: #fff; padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 600;">Open HR Dashboard</a>
+                @endif
+                @if (\Illuminate\Support\Facades\Route::has('admin.invoices.index'))
+                    <a href="{{ route('admin.invoices.index') }}" class="btn btn-sm" style="background: #f1f5f9; color: #0f172a; padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 600;">Payments &amp; Invoices</a>
+                @endif
+            </div>
+        </div>
+    </div>
+</div>
 
 <!-- ==================== TAB 1: INBOX WORKSPACE ==================== -->
 <div class="tab-pane" id="pane-inbox">

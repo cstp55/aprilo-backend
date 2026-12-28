@@ -123,7 +123,7 @@ class ProductRegistryService
                 'icon' => 'bot',
                 'home_route' => 'admin.dashboard',
                 'url' => route('admin.dashboard'),
-                'patterns' => ['admin.dashboard', 'admin.sources*', 'admin.settings.agent', 'admin.chat*', 'admin.agents*', 'admin.escalations*', 'admin.logs*', 'admin.monitoring*'],
+                'patterns' => ['admin.dashboard', 'admin.sources*', 'admin.settings.agent', 'admin.settings.deploy', 'admin.chat*', 'admin.agents*', 'admin.escalations*', 'admin.logs*', 'admin.monitoring*'],
             ];
         }
 
@@ -147,7 +147,26 @@ class ProductRegistryService
             ];
         }
 
-        // 5. Aprilo Commerce / ERP
+        // 5. Aprilo Sales (Revenue & Lead Automation)
+        $hasSales = $user->isSuperAdmin()
+            || $owner
+            || ($org?->hasActiveProductCategory('aprilo-sales') ?? false)
+            || ($org?->hasActiveProductCategory('Revenue & CRM Automation') ?? false);
+        if ($hasSales && ! $isDedicatedHr && ! $user->isEmployee() && Route::has('admin.sales.dashboard')) {
+            $products[] = [
+                'key' => 'aprilo_sales',
+                'name' => 'Aprilo Sales',
+                'short' => 'Sales',
+                'tagline' => 'AI lead qualification, WhatsApp & pipelines',
+                'accent' => '#0F52BA',
+                'icon' => 'trending-up',
+                'home_route' => 'admin.sales.dashboard',
+                'url' => route('admin.sales.dashboard'),
+                'patterns' => ['admin.sales.*'],
+            ];
+        }
+
+        // 6. Aprilo Commerce / ERP
         $hasEcom = ! $owner || ($org?->hasActiveProductCategory('ecommerce') ?? false);
         $canAccessEcom = ! $isDedicatedHr && ! $user->isEmployee() && $hasEcom && (
             $user->isEcommerceAdmin()
@@ -281,10 +300,10 @@ class ProductRegistryService
                 'admin.super.dashboard',
                 'admin.super.organizations',
                 'admin.super.products',
+                'admin.super.analytics',
                 'admin.super.revenue',
                 'admin.invoices.index',
                 'admin.super.monitoring',
-                'admin.super.logs',
             ],
             'aprilo_hr' => [
                 'admin.hr.dashboard',

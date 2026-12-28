@@ -114,8 +114,58 @@ class AdminConsoleController extends Controller
             ->with('user')
             ->get();
 
+        $summary = $metrics->summary($organization);
+
+        // Tenant-scoped live analytics for the Dashboard Analytics tab
+        $dailyQuestionCounts = \App\Models\Question::query()
+            ->where('organization_id', $organization->id)
+            ->where('created_at', '>=', now()->subDays(6)->startOfDay())
+            ->selectRaw('DATE(created_at) as day, COUNT(*) as total, SUM(CASE WHEN status = "answered" THEN 1 ELSE 0 END) as answered')
+            ->groupBy('day')
+            ->get()
+            ->keyBy('day');
+
+        $dailyTrend = collect(range(6, 0))->map(function (int $daysAgo) use ($dailyQuestionCounts): array {
+            $date = now()->subDays($daysAgo);
+            $key = $date->toDateString();
+            $row = $dailyQuestionCounts->get($key);
+
+            return [
+                'label' => $date->format('D'),
+                'date' => $date->format('d M'),
+                'total' => (int) ($row->total ?? 0),
+                'answered' => (int) ($row->answered ?? 0),
+            ];
+        })->values()->all();
+
+        $totalQ = (int) ($summary['total_questions'] ?? 0);
+        $resolvedQ = (int) ($summary['resolved_questions'] ?? 0);
+        $analyticsData = [
+            'total_questions' => $totalQ,
+            'resolved_questions' => $resolvedQ,
+            'ai_resolution_rate' => $totalQ > 0 ? (int) round(($resolvedQ / $totalQ) * 100) : 0,
+            'minutes_saved' => (int) ($summary['minutes_saved'] ?? ($resolvedQ * ($settings->minutes_saved_per_resolved_question ?? 5))),
+            'open_escalations' => (int) $escalations->where('status', 'open')->count(),
+            'resolved_escalations' => (int) $escalations->whereIn('status', ['resolved', 'closed'])->count(),
+            'indexed_sources' => (int) $sources->where('status', 'indexed')->count(),
+            'total_sources' => (int) $sources->count(),
+            'total_chunks' => (int) $sources->sum('chunks_count'),
+            'employees_count' => (int) $employees->count(),
+            'pending_leaves' => (int) $leaves->where('status', 'pending')->count(),
+            'pending_wfh' => (int) $wfhRequests->where('status', 'pending')->count(),
+            'hr_applications' => (int) \App\Models\HrApplication::where('organization_id', $organization->id)->count(),
+            'career_applications' => (int) \App\Models\HrApplication::where('organization_id', $organization->id)->where('source', 'career_page')->count(),
+            'hr_interviews' => (int) \App\Models\HrInterview::where('organization_id', $organization->id)->count(),
+            'hr_offers' => (int) \App\Models\HrOffer::where('organization_id', $organization->id)->count(),
+            'active_workflows' => (int) \App\Models\HrWorkflowDefinition::where('organization_id', $organization->id)->where('is_active', true)->count(),
+            'paid_invoices_count' => (int) $invoices->where('status', 'paid')->count(),
+            'paid_invoices_total' => (float) $invoices->where('status', 'paid')->sum('amount'),
+            'daily_trend' => $dailyTrend,
+        ];
+
         return view('admin.dashboard', [
-            'summary' => $metrics->summary($organization),
+            'summary' => $summary,
+            'analyticsData' => $analyticsData,
             'sourceCount' => $organization->knowledgeSources()->count(),
             'indexedSourceCount' => $organization->knowledgeSources()->where('status', 'indexed')->count(),
             'openEscalationCount' => Escalation::query()

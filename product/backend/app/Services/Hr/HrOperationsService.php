@@ -86,6 +86,8 @@ class HrOperationsService
             ->get();
     }
 
+    public const MAX_LEAVE_RANGE_DAYS = 45;
+
     public function calculateLeaveDays(string $startDate, string $endDate, bool $isHalfDay = false): float
     {
         if ($isHalfDay) {
@@ -96,6 +98,123 @@ class HrOperationsService
         $end = Carbon::parse($endDate)->startOfDay();
 
         return (float) max(1, $start->diffInDays($end) + 1);
+    }
+
+    /**
+     * Compute pending leave days per leave_type_id for a user in a given year.
+     *
+     * @return array<string, float>
+     */
+    public function pendingLeaveDaysByType(string $organizationId, string $userId, ?int $year = null): array
+    {
+        $year = $year ?? (int) now()->year;
+
+        $pending = LeaveRequest::query()
+            ->where('organization_id', $organizationId)
+            ->where('user_id', $userId)
+            ->where('status', 'pending')
+            ->whereYear('start_date', $year)
+            ->get(['leave_type_id', 'start_date', 'end_date', 'days_count', 'is_half_day']);
+
+        $byType = [];
+        foreach ($pending as $req) {
+            if (! $req->leave_type_id) {
+                continue;
+            }
+            $days = (float) ($req->days_count ?: $this->calculateLeaveDays(
+                (string) $req->start_date,
+                (string) $req->end_date,
+                (bool) $req->is_half_day
+            ));
+            $byType[$req->leave_type_id] = round(($byType[$req->leave_type_id] ?? 0.0) + $days, 1);
+        }
+
+        return $byType;
+    }
+
+    /**
+     * Validate a leave request against the 1–45 day range rule and the employee's available balance.
+     *
+     * @return array{days_count: float, is_half_day: bool, remaining_before: float, error: ?string}
+     */
+    public function validateLeaveRequest(
+        Organization $organization,
+        User $user,
+        string $leaveTypeId,
+        string $startDate,
+        string $endDate,
+        bool $isHalfDay = false
+    ): array {
+        $start = Carbon::parse($startDate)->startOfDay();
+        $end = Carbon::parse($endDate)->startOfDay();
+
+        if ($end->lt($start)) {
+            return [
+                'days_count' => 0.0,
+                'is_half_day' => false,
+                'remaining_before' => 0.0,
+                'error' => 'End date must be on or after start date.',
+            ];
+        }
+
+        $calendarDays = (int) ($start->diffInDays($end) + 1);
+        if ($isHalfDay && $calendarDays > 1) {
+            return [
+                'days_count' => (float) $calendarDays,
+                'is_half_day' => true,
+                'remaining_before' => 0.0,
+                'error' => 'Half-day leave can only be applied for a single date.',
+            ];
+        }
+
+        if ($calendarDays > self::MAX_LEAVE_RANGE_DAYS) {
+            return [
+                'days_count' => (float) $calendarDays,
+                'is_half_day' => false,
+                'remaining_before' => 0.0,
+                'error' => 'Leave can be applied for 1 to ' . self::MAX_LEAVE_RANGE_DAYS . " days at a time (selected: {$calendarDays} days).",
+            ];
+        }
+
+        $daysCount = $isHalfDay ? 0.5 : (float) $calendarDays;
+        $year = (int) $start->year;
+
+        $balances = $this->ensureUserLeaveBalances($organization, $user, $year);
+        $balance = $balances->firstWhere('leave_type_id', $leaveTypeId);
+        $leaveType = $balance?->leaveType ?? HrLeaveType::query()
+            ->where('organization_id', $organization->id)
+            ->find($leaveTypeId);
+
+        if (! $leaveType) {
+            return [
+                'days_count' => $daysCount,
+                'is_half_day' => $isHalfDay,
+                'remaining_before' => 0.0,
+                'error' => 'Please select a valid leave type.',
+            ];
+        }
+
+        $allocated = (float) ($balance?->allocated_days ?? $leaveType->annual_quota ?? 0);
+        $used = (float) ($balance?->used_days ?? 0);
+        $pendingByType = $this->pendingLeaveDaysByType($organization->id, $user->id, $year);
+        $pending = (float) ($pendingByType[$leaveTypeId] ?? 0.0);
+        $available = max(0.0, round($allocated - $used - $pending, 1));
+
+        if ($daysCount > $available) {
+            return [
+                'days_count' => $daysCount,
+                'is_half_day' => $isHalfDay,
+                'remaining_before' => $available,
+                'error' => "Insufficient {$leaveType->name} balance. Requested {$daysCount} day(s), but only {$available} day(s) are available.",
+            ];
+        }
+
+        return [
+            'days_count' => $daysCount,
+            'is_half_day' => $isHalfDay,
+            'remaining_before' => $available,
+            'error' => null,
+        ];
     }
 
     public function applyLeaveDecision(

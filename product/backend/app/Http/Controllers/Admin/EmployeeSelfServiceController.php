@@ -54,8 +54,27 @@ class EmployeeSelfServiceController extends Controller
     public function leaves(Request $request): View
     {
         $user = $request->user()->load('organization');
-        $leaveTypes = $this->hrService->ensureDefaultLeaveTypes($user->organization)->where('is_active', true);
+        $leaveTypes = $this->hrService->ensureDefaultLeaveTypes($user->organization)->where('is_active', true)->values();
         $balances = $this->hrService->ensureUserLeaveBalances($user->organization, $user);
+        $pendingByType = $this->hrService->pendingLeaveDaysByType($user->organization_id, $user->id, (int) now()->year);
+
+        $leaveBalanceMap = $leaveTypes->mapWithKeys(function ($lt) use ($balances, $pendingByType): array {
+            $bal = $balances->firstWhere('leave_type_id', $lt->id);
+            $allocated = (float) ($bal?->allocated_days ?? $lt->annual_quota ?? 0);
+            $used = (float) ($bal?->used_days ?? 0);
+            $pending = (float) ($pendingByType[$lt->id] ?? 0);
+
+            return [
+                $lt->id => [
+                    'name' => $lt->name,
+                    'code' => $lt->code,
+                    'allocated' => $allocated,
+                    'used' => $used,
+                    'pending' => $pending,
+                    'available' => max(0.0, round($allocated - $used - $pending, 1)),
+                ],
+            ];
+        })->all();
 
         $myLeaves = LeaveRequest::query()
             ->with(['leaveType', 'approver'])
@@ -69,7 +88,7 @@ class EmployeeSelfServiceController extends Controller
             ->latest()
             ->get();
 
-        return view('admin.hr.ess-leaves', compact('user', 'leaveTypes', 'balances', 'myLeaves', 'myWfh'));
+        return view('admin.hr.ess-leaves', compact('user', 'leaveTypes', 'balances', 'leaveBalanceMap', 'myLeaves', 'myWfh'));
     }
 
     public function storeLeave(Request $request): RedirectResponse
@@ -88,8 +107,21 @@ class EmployeeSelfServiceController extends Controller
             'reason' => ['required', 'string', 'max:1000'],
         ]);
 
-        $isHalfDay = $request->boolean('is_half_day');
-        $daysCount = $this->hrService->calculateLeaveDays($validated['start_date'], $validated['end_date'], $isHalfDay);
+        $check = $this->hrService->validateLeaveRequest(
+            $user->organization,
+            $user,
+            $validated['leave_type_id'],
+            $validated['start_date'],
+            $validated['end_date'],
+            $request->boolean('is_half_day')
+        );
+
+        if ($check['error'] !== null) {
+            return redirect()
+                ->route('admin.ess.leaves')
+                ->withInput()
+                ->withErrors(['start_date' => $check['error']]);
+        }
 
         LeaveRequest::create([
             'organization_id' => $user->organization_id,
@@ -97,8 +129,8 @@ class EmployeeSelfServiceController extends Controller
             'leave_type_id' => $validated['leave_type_id'],
             'start_date' => $validated['start_date'],
             'end_date' => $validated['end_date'],
-            'days_count' => $daysCount,
-            'is_half_day' => $isHalfDay,
+            'days_count' => $check['days_count'],
+            'is_half_day' => $check['is_half_day'],
             'reason' => trim($validated['reason']),
             'status' => 'pending',
             'source_channel' => 'web',
@@ -106,7 +138,7 @@ class EmployeeSelfServiceController extends Controller
 
         return redirect()
             ->route('admin.ess.leaves')
-            ->with('status', 'Leave request submitted for HR approval.');
+            ->with('status', "Leave request submitted for {$check['days_count']} day(s) — pending HR approval.");
     }
 
     public function storeWfh(Request $request): RedirectResponse

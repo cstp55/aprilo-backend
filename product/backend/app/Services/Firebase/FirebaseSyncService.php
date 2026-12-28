@@ -17,6 +17,8 @@ class FirebaseSyncService
     protected string $apiKey;
     protected string $firestoreBaseUrl;
     protected string $rtdbBaseUrl;
+    protected ?string $lastHttpError = null;
+    protected ?int $lastHttpStatus = null;
 
     public function __construct()
     {
@@ -27,20 +29,114 @@ class FirebaseSyncService
     }
 
     /**
-     * Fetch all documents from a Firestore collection.
+     * Resolve Firebase Service Account JSON (for Admin reads on protected collections like product_analytics).
+     */
+    protected function loadServiceAccount(): ?array
+    {
+        $candidates = array_filter([
+            env('FIREBASE_CREDENTIALS'),
+            env('GOOGLE_APPLICATION_CREDENTIALS'),
+            storage_path('app/firebase-service-account.json'),
+            storage_path('app/firebase/service-account.json'),
+            base_path('firebase-service-account.json'),
+        ]);
+
+        foreach ($candidates as $candidate) {
+            $raw = null;
+            if (is_string($candidate) && str_starts_with(trim($candidate), '{')) {
+                $raw = $candidate;
+            } elseif (is_string($candidate) && is_file($candidate)) {
+                $raw = file_get_contents($candidate);
+            }
+
+            if ($raw) {
+                $decoded = json_decode($raw, true);
+                if (is_array($decoded) && ! empty($decoded['client_email']) && ! empty($decoded['private_key'])) {
+                    return $decoded;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Exchange Service Account RS256 JWT for a Google OAuth2 access token (cached 50 min).
+     */
+    public function getServiceAccountAccessToken(): ?string
+    {
+        $sa = $this->loadServiceAccount();
+        if (! $sa) {
+            return null;
+        }
+
+        $cacheKey = 'firebase_sa_token_' . md5((string) $sa['client_email']);
+
+        return Cache::remember($cacheKey, 3000, function () use ($sa): ?string {
+            $now = time();
+            $header = $this->base64UrlEncode(json_encode(['alg' => 'RS256', 'typ' => 'JWT']) ?: '{}');
+            $claim = $this->base64UrlEncode(json_encode([
+                'iss' => $sa['client_email'],
+                'scope' => 'https://www.googleapis.com/auth/datastore',
+                'aud' => $sa['token_uri'] ?? 'https://oauth2.googleapis.com/token',
+                'iat' => $now,
+                'exp' => $now + 3600,
+            ]) ?: '{}');
+
+            $signingInput = "{$header}.{$claim}";
+            $signature = '';
+            $signed = @openssl_sign($signingInput, $signature, $sa['private_key'], OPENSSL_ALGO_SHA256);
+            if (! $signed) {
+                return null;
+            }
+
+            $jwt = $signingInput . '.' . $this->base64UrlEncode($signature);
+            try {
+                $res = Http::withoutVerifying()
+                    ->asForm()
+                    ->timeout(8)
+                    ->post($sa['token_uri'] ?? 'https://oauth2.googleapis.com/token', [
+                        'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                        'assertion' => $jwt,
+                    ]);
+
+                return $res->successful() ? $res->json('access_token') : null;
+            } catch (\Throwable $e) {
+                Log::warning('FirebaseSyncService: Service account token exchange failed', ['message' => $e->getMessage()]);
+                return null;
+            }
+        });
+    }
+
+    protected function base64UrlEncode(string $data): string
+    {
+        return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+    }
+
+    /**
+     * Fetch all documents from a Firestore collection (or subcollection path like product_analytics/{slug}/countries).
      */
     public function fetchCollection(string $collectionName): array
     {
         $allDocs = [];
         $pageToken = null;
-        $url = "{$this->firestoreBaseUrl}/{$collectionName}?pageSize=300&key={$this->apiKey}";
+        $accessToken = $this->getServiceAccountAccessToken();
+        $url = $accessToken
+            ? "{$this->firestoreBaseUrl}/{$collectionName}?pageSize=300"
+            : "{$this->firestoreBaseUrl}/{$collectionName}?pageSize=300&key={$this->apiKey}";
 
         do {
             $requestUrl = $pageToken ? ($url . '&pageToken=' . urlencode($pageToken)) : $url;
 
             try {
-                $response = Http::withoutVerifying()->connectTimeout(4)->timeout(8)->get($requestUrl);
+                $client = Http::withoutVerifying()->connectTimeout(4)->timeout(8);
+                if ($accessToken) {
+                    $client = $client->withToken($accessToken);
+                }
+                $response = $client->get($requestUrl);
             } catch (\Throwable $e) {
+                $this->lastHttpStatus = 0;
+                $this->lastHttpError = $e->getMessage();
                 Log::warning("FirebaseSyncService: Connection error fetching {$collectionName}", [
                     'message' => $e->getMessage(),
                 ]);
@@ -48,6 +144,8 @@ class FirebaseSyncService
             }
 
             if (! $response->successful()) {
+                $this->lastHttpStatus = $response->status();
+                $this->lastHttpError = $response->json('error.message') ?? $response->body();
                 Log::warning("FirebaseSyncService: Failed to fetch {$collectionName}", [
                     'status' => $response->status(),
                     'error' => $response->json(),
@@ -64,7 +162,278 @@ class FirebaseSyncService
             $pageToken = $data['nextPageToken'] ?? null;
         } while ($pageToken);
 
+        // Fallback for `leads`: if client-side Firestore rules deny unauthenticated REST reads (403)
+        // when no local Service Account JSON is present, pull directly from the Admin-SDK Cloud Function feed.
+        if ($collectionName === 'leads' && empty($allDocs)) {
+            $syncKey = env('APRILO_ADMIN_SYNC_KEY', 'aprilo_firestore_leads_sync_2026');
+            $feedEndpoints = [
+                'https://apriloinfotech.com/api/leads?sync_key=' . urlencode((string) $syncKey),
+                'https://aprilo-infotech.web.app/api/leads?sync_key=' . urlencode((string) $syncKey),
+            ];
+            foreach ($feedEndpoints as $feedUrl) {
+                try {
+                    $feedRes = Http::withoutVerifying()->connectTimeout(3)->timeout(6)->get($feedUrl);
+                    if ($feedRes->successful() && is_array($feedRes->json('leads'))) {
+                        $allDocs = $feedRes->json('leads');
+                        $this->lastHttpStatus = 200;
+                        $this->lastHttpError = null;
+                        break;
+                    }
+                } catch (\Throwable $e) {
+                    Log::info('FirebaseSyncService leads feed fallback note: ' . $e->getMessage());
+                }
+            }
+        }
+
         return $allDocs;
+    }
+
+    /**
+     * Sync Cloud Firestore `leads` collection directly into MySQL `marketing_leads`
+     * so every website, popup, and campaign inquiry shows up in Super Admin Dashboard & Campaigns Hub.
+     */
+    public function syncLeadsToDatabase(bool $force = false): int
+    {
+        $cacheKey = 'firebase_leads_db_sync_v1';
+        if (! $force && Cache::has($cacheKey)) {
+            return (int) Cache::get($cacheKey, 0);
+        }
+
+        if (! Schema::hasTable('marketing_leads')) {
+            return 0;
+        }
+
+        $leads = $this->fetchCollection('leads');
+        $synced = 0;
+
+        foreach ($leads as $doc) {
+            if (! is_array($doc)) {
+                continue;
+            }
+            $fsId = (string) ($doc['id'] ?? '');
+            $name = trim((string) ($doc['name'] ?? ''));
+            $email = mb_strtolower(trim((string) ($doc['email'] ?? '')));
+            $rawMobile = (string) ($doc['mobile'] ?? $doc['phone'] ?? '');
+            if ($name === '' && $email === '' && $rawMobile === '') {
+                continue;
+            }
+
+            $digits = preg_replace('/\D+/', '', $rawMobile) ?: '';
+            if (strlen($digits) === 10) {
+                $digits = '91' . $digits;
+            }
+            $phone = strlen($digits) >= 7 ? $digits : null;
+
+            $product = mb_substr(trim((string) ($doc['product_interest'] ?? 'Website Inquiry')), 0, 100);
+            $operation = trim((string) ($doc['current_operation'] ?? ''));
+            $scale = trim((string) ($doc['operation_scale'] ?? ''));
+            $offer = trim((string) ($doc['campaign_offer'] ?? ''));
+            $source = trim((string) ($doc['source'] ?? 'Firestore Leads'));
+            $company = trim((string) ($doc['company'] ?? ''));
+            if (strtolower($company) === 'not specified') {
+                $company = '';
+            }
+
+            $existing = null;
+            if ($fsId !== '') {
+                $existing = \App\Models\MarketingLead::query()
+                    ->where('metadata->firestore_id', $fsId)
+                    ->first();
+            }
+            if (! $existing && $email !== '') {
+                $existing = \App\Models\MarketingLead::query()
+                    ->where('email', $email)
+                    ->where('target_product', $product)
+                    ->first();
+            }
+
+            $notes = implode(' | ', array_filter([
+                $offer !== '' ? "Offer: {$offer}" : null,
+                $operation !== '' && strtolower($operation) !== 'not specified'
+                    ? "Operating: {$operation}" . ($scale !== '' ? " ({$scale})" : '')
+                    : null,
+                ! empty($doc['preferred_demo_datetime']) ? 'Demo: ' . $doc['preferred_demo_datetime'] : null,
+                ! empty($doc['requirement']) ? (string) $doc['requirement'] : null,
+                "Source: {$source}",
+            ]));
+
+            $tags = array_values(array_unique(array_filter([
+                'firestore_lead',
+                str_contains(strtolower($offer), '6 month') || str_contains(strtolower($offer), 'christmas')
+                    ? 'christmas_6m_free'
+                    : null,
+                ! empty($doc['intent']) ? strtolower((string) $doc['intent']) : null,
+                ! empty($doc['vertical']) ? strtolower((string) $doc['vertical']) : null,
+            ])));
+
+            $meta = array_merge(is_array($existing?->metadata) ? $existing->metadata : [], [
+                'firestore_id' => $fsId ?: null,
+                'current_operation' => $operation ?: null,
+                'operation_scale' => $scale ?: null,
+                'city' => $doc['city'] ?? null,
+                'campaign_offer' => $offer ?: null,
+                'intent' => $doc['intent'] ?? null,
+                'vertical' => $doc['vertical'] ?? null,
+                'preferred_demo_datetime' => $doc['preferred_demo_datetime'] ?? null,
+                'how_found' => $doc['how_found'] ?? null,
+                'acquisition_channel' => $doc['acquisition_channel'] ?? null,
+                'utm_source' => $doc['utm_source'] ?? null,
+                'utm_campaign' => $doc['utm_campaign'] ?? null,
+                'visitor_country' => $doc['visitor_country'] ?? null,
+                'device_type' => $doc['device_type'] ?? null,
+                'demo_env_url' => $doc['demo_env_url'] ?? null,
+                'fast_whatsapp_url' => $doc['fast_whatsapp_url'] ?? null,
+                'source' => $source,
+                'page_url' => $doc['page_url'] ?? null,
+                'firestore_created_at' => $doc['created_at'] ?? $doc['_create_time'] ?? null,
+            ]);
+
+            if ($existing) {
+                $existing->update([
+                    'name' => $name !== '' ? mb_substr($name, 0, 120) : $existing->name,
+                    'phone' => $phone ?? $existing->phone,
+                    'company_name' => $company !== '' ? mb_substr($company, 0, 150) : $existing->company_name,
+                    'last_campaign_name' => mb_substr($offer !== '' ? $offer : $source, 0, 150),
+                    'conversion_notes' => $notes !== '' ? $notes : $existing->conversion_notes,
+                    'tags' => $tags,
+                    'metadata' => $meta,
+                ]);
+            } else {
+                \App\Models\MarketingLead::query()->create([
+                    'name' => mb_substr($name !== '' ? $name : 'Website Visitor', 0, 120),
+                    'phone' => $phone,
+                    'email' => $email !== '' ? mb_substr($email, 0, 150) : null,
+                    'company_name' => $company !== '' ? mb_substr($company, 0, 150) : null,
+                    'status' => 'lead',
+                    'target_product' => $product,
+                    'preferred_channel' => $phone ? 'whatsapp' : 'email',
+                    'last_campaign_name' => mb_substr($offer !== '' ? $offer : $source, 0, 150),
+                    'conversion_notes' => $notes,
+                    'tags' => $tags,
+                    'metadata' => $meta,
+                ]);
+            }
+            $synced++;
+        }
+
+        Cache::put($cacheKey, $synced, 60);
+
+        return $synced;
+    }
+
+    /**
+     * Fetch and aggregate Firestore `product_analytics` + per-product `countries` subcollections
+     * for the Super Admin Analytics tab (cached for 60 seconds unless $forceRefresh = true).
+     */
+    public function getProductAnalytics(bool $forceRefresh = false): array
+    {
+        $cacheKey = 'super_admin_firestore_product_analytics_v1';
+        if ($forceRefresh) {
+            Cache::forget($cacheKey);
+        }
+
+        return Cache::remember($cacheKey, 60, function (): array {
+            $this->lastHttpStatus = null;
+            $this->lastHttpError = null;
+            $hasServiceAccount = $this->loadServiceAccount() !== null;
+
+            $rawProducts = $this->fetchCollection('product_analytics');
+            $permissionDenied = $this->lastHttpStatus === 403;
+
+            $products = [];
+            $countryTotals = [];
+            $categoryTotals = [];
+            $totalVisits = 0;
+
+            foreach ($rawProducts as $doc) {
+                $slug = (string) ($doc['productSlug'] ?? $doc['id'] ?? '');
+                if ($slug === '') {
+                    continue;
+                }
+
+                $visits = (int) ($doc['totalVisits'] ?? 0);
+                $category = (string) ($doc['category'] ?? 'Aprilo Product');
+                $name = (string) ($doc['productName'] ?? ucwords(str_replace('-', ' ', $slug)));
+                $totalVisits += $visits;
+                $categoryTotals[$category] = ($categoryTotals[$category] ?? 0) + $visits;
+
+                $rawCountries = $this->fetchCollection("product_analytics/{$slug}/countries");
+                $productCountries = [];
+                foreach ($rawCountries as $cDoc) {
+                    $code = strtoupper((string) ($cDoc['countryCode'] ?? $cDoc['id'] ?? 'UNKNOWN'));
+                    $cName = (string) ($cDoc['countryName'] ?? $code);
+                    $cVisits = (int) ($cDoc['visits'] ?? 0);
+
+                    $productCountries[] = [
+                        'country_code' => $code,
+                        'country_name' => $cName,
+                        'visits' => $cVisits,
+                        'last_visited_at' => $cDoc['lastVisitedAt'] ?? $cDoc['_update_time'] ?? null,
+                    ];
+
+                    if (! isset($countryTotals[$code])) {
+                        $countryTotals[$code] = [
+                            'country_code' => $code,
+                            'country_name' => $cName,
+                            'visits' => 0,
+                        ];
+                    }
+                    $countryTotals[$code]['visits'] += $cVisits;
+                }
+
+                usort($productCountries, fn ($a, $b) => $b['visits'] <=> $a['visits']);
+
+                $products[] = [
+                    'slug' => $slug,
+                    'name' => $name,
+                    'category' => $category,
+                    'total_visits' => $visits,
+                    'last_country' => (string) ($doc['lastCountry'] ?? '—'),
+                    'last_path' => (string) ($doc['lastPath'] ?? "/products/{$slug}"),
+                    'last_visited_at' => $doc['lastVisitedAt'] ?? $doc['_update_time'] ?? null,
+                    'countries' => $productCountries,
+                ];
+            }
+
+            usort($products, fn ($a, $b) => $b['total_visits'] <=> $a['total_visits']);
+
+            $countries = array_values($countryTotals);
+            usort($countries, fn ($a, $b) => $b['visits'] <=> $a['visits']);
+            $countrySum = max(1, array_sum(array_column($countries, 'visits')));
+            foreach ($countries as &$c) {
+                $c['share_pct'] = round(($c['visits'] / $countrySum) * 100, 1);
+            }
+            unset($c);
+
+            arsort($categoryTotals);
+            $categories = [];
+            foreach ($categoryTotals as $catName => $catVisits) {
+                $categories[] = [
+                    'name' => $catName,
+                    'visits' => $catVisits,
+                    'share_pct' => $totalVisits > 0 ? round(($catVisits / $totalVisits) * 100, 1) : 0,
+                ];
+            }
+
+            return [
+                'project_id' => $this->projectId,
+                'collection' => 'product_analytics',
+                'auth_mode' => $hasServiceAccount ? 'service_account' : 'api_key',
+                'permission_denied' => $permissionDenied,
+                'error_message' => $this->lastHttpError,
+                'synced_at' => now()->toIso8601String(),
+                'totals' => [
+                    'total_visits' => $totalVisits,
+                    'tracked_products' => count($products),
+                    'unique_countries' => count($countries),
+                    'top_product' => $products[0]['name'] ?? '—',
+                    'top_country' => $countries[0]['country_name'] ?? '—',
+                ],
+                'products' => $products,
+                'countries' => $countries,
+                'categories' => $categories,
+            ];
+        });
     }
 
     /**
@@ -398,6 +767,13 @@ class FirebaseSyncService
 
         // Bridge Firestore conversations to Firebase Realtime Database for aprilo-agent
         $rtdbSynced = $this->syncToRealtimeDatabase($conversations, $messages);
+
+        // Also mirror Firestore `leads` into MySQL `marketing_leads`
+        try {
+            $this->syncLeadsToDatabase(true);
+        } catch (\Throwable $e) {
+            Log::info('FirebaseSyncService leads DB sync note: ' . $e->getMessage());
+        }
 
         $result = [
             'total_conversations' => $totalConvs,

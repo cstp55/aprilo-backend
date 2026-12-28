@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\ProcessKnowledgeSource;
 use App\Models\HrDemoRequest;
 use App\Models\Invoice;
+use App\Models\MarketingLead;
 use App\Models\AuditEvent;
 use App\Models\KnowledgeSource;
 use App\Models\Organization;
@@ -32,9 +33,15 @@ use Illuminate\View\View;
 
 class SuperAdminController extends Controller
 {
-    public function dashboard(Request $request): View
+    public function dashboard(Request $request, FirebaseSyncService $syncService): View
     {
         $this->authorizeSuperAdmin($request);
+
+        try {
+            $syncService->syncLeadsToDatabase($request->boolean('sync_leads'));
+        } catch (\Throwable $e) {
+            // Keep dashboard resilient if Firestore network is offline locally
+        }
 
         $orgCount = Organization::count();
         $totalUsers = User::count();
@@ -94,6 +101,31 @@ class SuperAdminController extends Controller
             : collect();
         $newHrDemoCount = $hrDemoRequests->where('status', 'new')->count();
 
+        $campaignLeads = Schema::hasTable('marketing_leads')
+            ? MarketingLead::query()->latest()->limit(30)->get()
+            : collect();
+        $openCampaignLeadsCount = Schema::hasTable('marketing_leads')
+            ? MarketingLead::query()->where('status', 'lead')->count()
+            : 0;
+
+        $platformAnalytics = [
+            'hr_applications' => (int) \App\Models\HrApplication::count(),
+            'career_applications' => (int) \App\Models\HrApplication::where('source', 'career_page')->count(),
+            'hr_interviews' => (int) \App\Models\HrInterview::count(),
+            'hr_offers' => (int) \App\Models\HrOffer::count(),
+            'hr_hired' => (int) \App\Models\HrApplication::whereIn('stage', ['offer_accepted', 'hired'])->count(),
+            'active_workflows' => (int) \App\Models\HrWorkflowDefinition::where('is_active', true)->count(),
+            'paid_invoices' => (int) Invoice::where('status', 'paid')->count(),
+            'pending_leaves' => (int) \App\Models\LeaveRequest::where('status', 'pending')->count(),
+            'funnel' => [
+                ['label' => 'Applied', 'count' => (int) \App\Models\HrApplication::count(), 'color' => '#059669'],
+                ['label' => 'Shortlisted', 'count' => (int) \App\Models\HrApplication::whereIn('stage', ['shortlisted', 'interview_scheduled', 'technical_interview', 'hr_interview', 'final_evaluation', 'offer_drafted', 'offer_sent', 'offer_accepted', 'hired'])->count(), 'color' => '#0d9488'],
+                ['label' => 'Interviewed', 'count' => (int) \App\Models\HrInterview::count(), 'color' => '#0284c7'],
+                ['label' => 'Offered', 'count' => (int) \App\Models\HrOffer::count(), 'color' => '#2563eb'],
+                ['label' => 'Hired', 'count' => (int) \App\Models\HrApplication::whereIn('stage', ['offer_accepted', 'hired'])->count(), 'color' => '#0f172a'],
+            ],
+        ];
+
         return view('admin.super.dashboard', compact(
             'orgCount',
             'totalUsers',
@@ -111,7 +143,10 @@ class SuperAdminController extends Controller
             'organizations',
             'organizationAnalytics',
             'hrDemoRequests',
-            'newHrDemoCount'
+            'newHrDemoCount',
+            'campaignLeads',
+            'openCampaignLeadsCount',
+            'platformAnalytics'
         ));
     }
 
@@ -796,6 +831,32 @@ class SuperAdminController extends Controller
             'firestoreSummary',
             'firebaseSync'
         ));
+    }
+
+    public function analytics(Request $request, FirebaseSyncService $syncService): View
+    {
+        $this->authorizeSuperAdmin($request);
+
+        $force = $request->boolean('refresh');
+        $analytics = $syncService->getProductAnalytics($force);
+
+        return view('admin.super.analytics', compact('analytics'));
+    }
+
+    public function refreshAnalytics(Request $request, FirebaseSyncService $syncService): RedirectResponse
+    {
+        $this->authorizeSuperAdmin($request);
+
+        $analytics = $syncService->getProductAnalytics(true);
+        $msg = $analytics['permission_denied']
+            ? 'Firestore denied read access to product_analytics (configure Firebase Service Account JSON).'
+            : sprintf(
+                'Refreshed Firestore Analytics: %d visits across %d products.',
+                $analytics['totals']['total_visits'],
+                $analytics['totals']['tracked_products']
+            );
+
+        return redirect()->route('admin.super.analytics')->with('status', $msg);
     }
 
     public function logs(Request $request): View

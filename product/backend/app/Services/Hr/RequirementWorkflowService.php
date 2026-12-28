@@ -254,7 +254,7 @@ class RequirementWorkflowService
             $sourceSummary = [];
 
             foreach ($activeConnections as $connection) {
-                $connector = $this->connectorRegistry->resolve($connection->provider_key);
+                $connector = $this->connectorRegistry->resolve($connection->provider_key, $connection);
                 if (! $connector) {
                     $sourceSummary[] = [
                         'connection_id' => $connection->id,

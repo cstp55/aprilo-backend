@@ -18,7 +18,7 @@
         <div>
             <h1 class="ap-greeting">{{ $greeting }}, {{ $firstName }}</h1>
             <p class="ap-greeting-sub">
-                {{ now()->format('l, j F Y') }} · {{ $orgCount }} organizations, {{ $totalUsers }} users, and {{ $newHrDemoCount }} new HR demo request(s).
+                {{ now()->format('l, j F Y') }} · {{ $orgCount }} organizations, {{ $totalUsers }} users, {{ $openCampaignLeadsCount ?? 0 }} open campaign/demo lead(s), and {{ $newHrDemoCount }} new HR demo request(s).
             </p>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -108,6 +108,7 @@
                     <button type="button" class="ap-seg-btn active" data-chart-tab="orgs">Organizations</button>
                     <button type="button" class="ap-seg-btn" data-chart-tab="revenue">Revenue</button>
                     <button type="button" class="ap-seg-btn" data-chart-tab="mix">Platform Mix</button>
+                    <button type="button" class="ap-seg-btn" data-chart-tab="analytics">HR &amp; Growth Analytics</button>
                     <button type="button" class="ap-seg-btn" data-chart-tab="firestore">Firestore Live</button>
                 </div>
             </div>
@@ -120,6 +121,43 @@
             </div>
             <div class="ap-chart-pane" id="pane-mix" style="height: 295px; display: none;">
                 <canvas id="platformChart" aria-label="Platform user and organization counts"></canvas>
+            </div>
+            <div class="ap-chart-pane" id="pane-analytics" style="display: none;">
+                @php
+                    $pa = $platformAnalytics ?? [];
+                    $paFunnel = $pa['funnel'] ?? [];
+                    $paMax = max(1, ...array_map(fn ($f) => (int) ($f['count'] ?? 0), $paFunnel ?: [['count' => 1]]));
+                @endphp
+                <div class="grid-4" style="margin-bottom: 14px; gap: 10px;">
+                    <div class="summary-item" style="padding: 10px 12px; border-radius: 10px; background: var(--aprilo-surface-alt); border: 1px solid var(--aprilo-border); display: block;">
+                        <div class="metric" style="font-size: 20px;">{{ $pa['hr_applications'] ?? 0 }}</div>
+                        <div class="label">HR Applications ({{ $pa['career_applications'] ?? 0 }} Career)</div>
+                    </div>
+                    <div class="summary-item" style="padding: 10px 12px; border-radius: 10px; background: var(--aprilo-surface-alt); border: 1px solid var(--aprilo-border); display: block;">
+                        <div class="metric" style="font-size: 20px;">{{ $pa['hr_interviews'] ?? 0 }}</div>
+                        <div class="label">Interviews Scheduled</div>
+                    </div>
+                    <div class="summary-item" style="padding: 10px 12px; border-radius: 10px; background: var(--aprilo-surface-alt); border: 1px solid var(--aprilo-border); display: block;">
+                        <div class="metric" style="font-size: 20px;">{{ $pa['active_workflows'] ?? 0 }}</div>
+                        <div class="label">Active HR Workflows</div>
+                    </div>
+                    <div class="summary-item" style="padding: 10px 12px; border-radius: 10px; background: var(--aprilo-surface-alt); border: 1px solid var(--aprilo-border); display: block;">
+                        <div class="metric" style="font-size: 20px;">{{ $pa['paid_invoices'] ?? 0 }}</div>
+                        <div class="label">Paid Platform Invoices</div>
+                    </div>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 7px;">
+                    @foreach ($paFunnel as $stage)
+                        @php $pct = (int) round(((int) ($stage['count'] ?? 0) / $paMax) * 100); @endphp
+                        <div class="ap-funnel-row">
+                            <span>{{ $stage['label'] }}</span>
+                            <div class="ap-funnel-track">
+                                <div class="ap-funnel-fill" style="width: {{ max($stage['count'] > 0 ? 6 : 0, $pct) }}%; background: {{ $stage['color'] }};"></div>
+                            </div>
+                            <strong style="text-align: right; font-variant-numeric: tabular-nums;">{{ $stage['count'] }}</strong>
+                        </div>
+                    @endforeach
+                </div>
             </div>
             <div class="ap-chart-pane" id="pane-firestore" style="display: none;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
@@ -201,6 +239,117 @@
                     </div>
                 @endif
             </div>
+        </div>
+    </div>
+
+    <!-- ROW 2.5: WEBSITE & CAMPAIGN DEMO LEADS MONITOR (FIRESTORE `leads` + MYSQL DB) -->
+    <div class="card" style="margin-bottom: 18px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px;">
+            <div>
+                <h2 style="font-size: 16.5px; margin: 0;">Website &amp; Campaign Demo Inquiries (Firestore + DB)</h2>
+                <p class="help" style="margin: 2px 0 0;">Live leads from <code>/contact</code>, Christmas 6-Months-Free popup, Book Consultation, Aprilo POS, TradeFlow &amp; HR pages.</p>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <span class="pill" style="background: #FEF5E7; color: #9A5308; font-weight: 600;">{{ $openCampaignLeadsCount ?? 0 }} Open Leads</span>
+                <a href="https://apriloinfotech.com/demo-env" target="_blank" rel="noopener" class="btn btn-secondary" style="padding: 6px 12px; font-size: 12px;">Open Live Demo Env ↗</a>
+                <a href="{{ route('admin.super.dashboard', ['sync_leads' => 1]) }}" class="btn btn-secondary" style="padding: 6px 12px; font-size: 12px;">Sync Firestore Leads</a>
+                <a href="{{ route('admin.super.whatsapp-campaigns') }}" class="btn" style="padding: 6px 12px; font-size: 12px;">Campaigns &amp; Leads Hub</a>
+            </div>
+        </div>
+
+        <div style="overflow-x: auto;">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Lead &amp; Business</th>
+                        <th>Connect ASAP &amp; Give Demo</th>
+                        <th>Product &amp; Operation</th>
+                        <th>How They Found Us</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse (($campaignLeads ?? collect()) as $lead)
+                        @php
+                            $meta = is_array($lead->metadata ?? null) ? $lead->metadata : [];
+                            $operating = $meta['current_operation'] ?? '—';
+                            $scale = $meta['operation_scale'] ?? '';
+                            $offer = $meta['campaign_offer'] ?? ($lead->last_campaign_name ?? '');
+                            $src = $meta['source'] ?? 'Website';
+                            $howFound = $meta['how_found'] ?? $src;
+                            $countryDevice = trim(($meta['visitor_country'] ?? '') . (! empty($meta['device_type']) ? ' · ' . $meta['device_type'] : ''));
+                            $demoSlot = $meta['preferred_demo_datetime'] ?? '';
+                            $waPhone = preg_replace('/\D+/', '', (string) ($lead->phone ?? ''));
+                            $prodLower = strtolower((string) ($lead->target_product ?? ''));
+                            $demoSlug = str_contains($prodLower, 'pos') ? 'aprilo-pos' : (str_contains($prodLower, 'trade') ? 'tradeflow' : (str_contains($prodLower, 'magento') ? 'magento-2' : (str_contains($prodLower, 'hr') ? 'aprilo-hr' : (str_contains($prodLower, 'ai') || str_contains($prodLower, 'chat') ? 'aprilo-chatbot' : 'own-brand-ecommerce-app'))));
+                            $demoClient = $lead->company_name ?: $lead->name;
+                            $demoEnvUrl = $meta['demo_env_url'] ?? ('https://apriloinfotech.com/demo-env?product=' . urlencode($demoSlug) . '&client=' . urlencode((string) $demoClient) . '&offer=6m-free');
+                            $fastWaUrl = $meta['fast_whatsapp_url'] ?? ($waPhone ? ('https://wa.me/' . $waPhone . '?text=' . urlencode("Hi {$lead->name}, this is Aprilo Infotech regarding your {$lead->target_product} inquiry. Try your personalized interactive demo right here: {$demoEnvUrl}")) : '');
+                        @endphp
+                        <tr>
+                            <td>
+                                <strong>{{ $lead->name }}</strong>
+                                <div style="font-size: 11.5px; color: var(--aprilo-muted);">
+                                    {{ $lead->company_name ?: 'Individual / Startup' }}
+                                    · {{ $lead->created_at?->diffForHumans() }}
+                                </div>
+                                @if ($lead->email)
+                                    <div style="font-size: 11px; color: var(--aprilo-muted);">{{ $lead->email }}</div>
+                                @endif
+                            </td>
+                            <td>
+                                <div style="display: flex; flex-wrap: wrap; gap: 5px; align-items: center;">
+                                    @if ($fastWaUrl)
+                                        <a href="{{ $fastWaUrl }}" target="_blank" rel="noopener" class="pill" style="background: #ECF8F2; color: #087D4A; font-weight: 700; text-decoration: none; font-size: 11px;">
+                                            💬 WhatsApp + Send Demo
+                                        </a>
+                                    @endif
+                                    <a href="{{ $demoEnvUrl }}" target="_blank" rel="noopener" class="pill" style="background: #FEF3C7; color: #92400E; font-weight: 700; text-decoration: none; font-size: 11px;">
+                                        🖥️ Demo Env ↗
+                                    </a>
+                                </div>
+                                @if ($waPhone)
+                                    <div style="font-size: 11px; color: var(--aprilo-muted); margin-top: 3px;">
+                                        <a href="tel:+{{ $waPhone }}" style="color: inherit;">📞 +{{ $waPhone }}</a>
+                                    </div>
+                                @endif
+                            </td>
+                            <td>
+                                <span class="pill" style="background: #ECF8F2; color: #087D4A; font-weight: 600;">
+                                    {{ $lead->target_product ?: 'General Demo' }}
+                                </span>
+                                <div style="font-size: 11.5px; margin-top: 3px;">{{ $operating }}{{ $scale ? " ({$scale})" : '' }}</div>
+                                @if ($demoSlot)
+                                    <div style="font-size: 11px; color: var(--aprilo-muted);">Slot: {{ $demoSlot }}</div>
+                                @endif
+                            </td>
+                            <td style="font-size: 12px; max-width: 230px;">
+                                <div style="font-weight: 600; color: var(--aprilo-navy);">{{ $howFound }}</div>
+                                @if ($countryDevice)
+                                    <div style="font-size: 11px; color: var(--aprilo-muted);">{{ $countryDevice }}</div>
+                                @endif
+                                @if (str_contains(strtolower((string) $offer), '6 month') || str_contains(strtolower((string) $offer), 'christmas'))
+                                    <span class="pill" style="background: #FEF3C7; color: #92400E; font-weight: 600; font-size: 10.5px; margin-top: 3px;">🎄 6 Months Free</span>
+                                @endif
+                            </td>
+                            <td>
+                                <form method="POST" action="{{ route('admin.super.marketing.leads.status', $lead) }}" style="display: flex; gap: 5px; align-items: center;">
+                                    @csrf
+                                    @method('PATCH')
+                                    <select name="status" style="padding: 4px 7px; border-radius: 7px; border: 1px solid var(--aprilo-border); font-size: 11.5px; background: #fff;">
+                                        <option value="lead" @selected($lead->status === 'lead')>Open Lead</option>
+                                        <option value="converted" @selected($lead->status === 'converted')>Converted</option>
+                                        <option value="lost" @selected($lead->status === 'lost')>Lost</option>
+                                    </select>
+                                    <button type="submit" class="btn" style="padding: 4px 9px; font-size: 11.5px;">Save</button>
+                                </form>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="5" class="help">No campaign leads captured yet. Click "Sync Firestore Leads" to pull live inquiries.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
         </div>
     </div>
 

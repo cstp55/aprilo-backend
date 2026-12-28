@@ -11,39 +11,16 @@
         </div>
     </div>
 
-    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px; align-items: start;">
-        <!-- Apply Leave Form -->
+    <div style="display: grid; grid-template-columns: 1.25fr 1fr; gap: 20px; margin-bottom: 24px; align-items: start;">
+        <!-- Apply Leave Form with Interactive Range Calendar -->
         <div class="card">
-            <h3 style="margin: 0 0 12px; font-size: 15px;">Apply for Leave</h3>
-            <form method="POST" action="{{ route('admin.ess.leaves.store') }}" style="margin: 0; padding: 0; border: 0; box-shadow: none; display: grid; gap: 12px;">
-                @csrf
-                <label class="field">
-                    Leave Type
-                    <select name="leave_type_id" required>
-                        @foreach ($leaveTypes as $type)
-                            <option value="{{ $type->id }}">{{ $type->name }} ({{ $type->code }})</option>
-                        @endforeach
-                    </select>
-                </label>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                    <label class="field">
-                        Start Date
-                        <input type="date" name="start_date" value="{{ date('Y-m-d') }}" required>
-                    </label>
-                    <label class="field">
-                        End Date
-                        <input type="date" name="end_date" value="{{ date('Y-m-d') }}" required>
-                    </label>
-                </div>
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px;">
-                    <input type="checkbox" name="is_half_day" value="1" style="width: auto;"> Half-day leave (0.5 day)
-                </label>
-                <label class="field">
-                    Reason
-                    <textarea name="reason" rows="2" placeholder="Briefly describe the reason for leave..." required></textarea>
-                </label>
-                <button type="submit" style="margin: 0; background: var(--aprilo-green-deep); color: #fff;">Submit Leave Request</button>
-            </form>
+            <h3 style="margin: 0 0 12px; font-size: 15px;">Apply for Leave (1–45 Days Range Calendar)</h3>
+            @include('hr.partials.leave-range-calendar', [
+                'calUid' => 'ess_leave',
+                'formAction' => route('admin.ess.leaves.store'),
+                'leaveTypes' => $leaveTypes,
+                'leaveBalanceMap' => $leaveBalanceMap ?? [],
+            ])
         </div>
 
         <!-- Apply WFH Form -->

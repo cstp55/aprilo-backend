@@ -301,6 +301,70 @@
         </div>
     </section>
 
+    <!-- Section 2.5: Live Firestore Leads Table (`leads` collection) -->
+    @if (! empty($firestoreSummary['leads']))
+        <section class="card" style="margin-bottom: 28px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
+                <div>
+                    <h2 style="font-size: 18px; margin: 0;">Recent Firestore Campaign &amp; Demo Leads (<code>leads</code>)</h2>
+                    <p class="help" style="margin: 3px 0 0;">Live documents pulled from the unified Firestore <code>leads</code> collection and synced to MySQL.</p>
+                </div>
+                <span class="pill" style="background: #fef3c7; color: #92400e; font-size: 12px; font-weight: 600;">
+                    {{ count($firestoreSummary['leads']) }} total Firestore leads
+                </span>
+            </div>
+
+            <div style="overflow-x: auto;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Name &amp; Company</th>
+                            <th>Phone / Email</th>
+                            <th>Product Interest</th>
+                            <th>Operating</th>
+                            <th>Campaign Offer / Source</th>
+                            <th>Created</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (array_slice($firestoreSummary['leads'], 0, 25) as $fsLead)
+                            <tr>
+                                <td>
+                                    <div style="font-weight: 600;">{{ $fsLead['name'] ?? 'Visitor' }}</div>
+                                    <div style="font-size: 11px; color: var(--muted);">{{ $fsLead['company'] ?? '—' }}</div>
+                                </td>
+                                <td style="font-size: 12px;">
+                                    <div style="font-weight: 600; color: #059669;">{{ $fsLead['mobile'] ?? '—' }}</div>
+                                    <div style="color: var(--muted);">{{ $fsLead['email'] ?? '' }}</div>
+                                </td>
+                                <td>
+                                    <span class="pill" style="background: #ecfdf5; color: #065f46; font-size: 11.5px; font-weight: 600;">
+                                        {{ $fsLead['product_interest'] ?? 'Inquiry' }}
+                                    </span>
+                                </td>
+                                <td style="font-size: 12px;">
+                                    {{ $fsLead['current_operation'] ?? '—' }}
+                                    @if (! empty($fsLead['operation_scale']))
+                                        <div style="font-size: 11px; color: var(--muted);">{{ $fsLead['operation_scale'] }}</div>
+                                    @endif
+                                </td>
+                                <td style="font-size: 12px;">
+                                    @if (! empty($fsLead['campaign_offer']))
+                                        <div style="font-weight: 600; color: #b45309;">{{ $fsLead['campaign_offer'] }}</div>
+                                    @endif
+                                    <div style="font-size: 11px; color: var(--muted);">{{ $fsLead['source'] ?? 'Website' }}</div>
+                                </td>
+                                <td style="font-size: 11.5px; font-family: monospace; white-space: nowrap;">
+                                    {{ isset($fsLead['created_at']) ? \Illuminate\Support\Carbon::parse($fsLead['created_at'])->format('M d, H:i') : 'Recent' }}
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    @endif
+
     <!-- Section 3: Recent Live Conversations from Firestore -->
     @if (! empty($firestoreSummary['conversations']))
         <section class="card">

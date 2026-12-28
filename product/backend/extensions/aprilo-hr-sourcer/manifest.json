@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Aprilo HR — 1-Click Candidate Sourcer",
+  "version": "1.0.0",
+  "description": "Save visible LinkedIn, Naukri.com, GitHub, and job-portal candidate profiles directly into Aprilo HR with zero-duplicate merging.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://*.apriloinfotech.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Save to Aprilo HR"
+  }
+}

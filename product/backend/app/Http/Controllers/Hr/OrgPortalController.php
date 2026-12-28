@@ -23,12 +23,14 @@ use App\Models\LeaveRequest;
 use App\Models\Organization;
 use App\Models\User;
 use App\Models\WfhRequest;
+use App\Services\Hr\HrOperationsService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 /**
@@ -40,6 +42,9 @@ use Illuminate\View\View;
  */
 class OrgPortalController extends Controller
 {
+    public function __construct(
+        private readonly HrOperationsService $hrOps
+    ) {}
     private function resolveOrganization(string $orgSlug): Organization
     {
         $target = strtolower(trim($orgSlug));
@@ -164,18 +169,27 @@ class OrgPortalController extends Controller
         $branding = $this->brandingFor($organization);
         $section = (string) $request->query('section', 'overview');
 
-        $leaveTypes = HrLeaveType::query()
-            ->where('organization_id', $orgId)
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get();
+        $leaveTypes = $this->hrOps->ensureDefaultLeaveTypes($organization)->where('is_active', true)->values();
+        $leaveBalances = $this->hrOps->ensureUserLeaveBalances($organization, $user, (int) now()->year);
+        $pendingByType = $this->hrOps->pendingLeaveDaysByType($orgId, $user->id, (int) now()->year);
 
-        $leaveBalances = HrLeaveBalance::query()
-            ->with('leaveType:id,name,code')
-            ->where('organization_id', $orgId)
-            ->where('user_id', $user->id)
-            ->where('year', (int) now()->year)
-            ->get();
+        $leaveBalanceMap = $leaveTypes->mapWithKeys(function (HrLeaveType $lt) use ($leaveBalances, $pendingByType): array {
+            $bal = $leaveBalances->firstWhere('leave_type_id', $lt->id);
+            $allocated = (float) ($bal?->allocated_days ?? $lt->annual_quota ?? 0);
+            $used = (float) ($bal?->used_days ?? 0);
+            $pending = (float) ($pendingByType[$lt->id] ?? 0);
+
+            return [
+                $lt->id => [
+                    'name' => $lt->name,
+                    'code' => $lt->code,
+                    'allocated' => $allocated,
+                    'used' => $used,
+                    'pending' => $pending,
+                    'available' => max(0.0, round($allocated - $used - $pending, 1)),
+                ],
+            ];
+        })->all();
 
         $leaves = LeaveRequest::query()
             ->with('leaveType:id,name')
@@ -255,6 +269,7 @@ class OrgPortalController extends Controller
             'employee' => $user,
             'leaveTypes' => $leaveTypes,
             'leaveBalances' => $leaveBalances,
+            'leaveBalanceMap' => $leaveBalanceMap,
             'leaves' => $leaves,
             'wfhRequests' => $wfhRequests,
             'specialRequests' => $specialRequests,
@@ -275,25 +290,49 @@ class OrgPortalController extends Controller
         abort_unless($user && $user->organization_id === $organization->id, 403);
 
         $validated = $request->validate([
-            'leave_type_id' => ['nullable', 'uuid'],
+            'leave_type_id' => [
+                'required',
+                'uuid',
+                Rule::exists('hr_leave_types', 'id')->where('organization_id', $organization->id),
+            ],
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
+            'is_half_day' => ['nullable', 'boolean'],
             'reason' => ['required', 'string', 'max:1000'],
         ]);
+
+        $check = $this->hrOps->validateLeaveRequest(
+            $organization,
+            $user,
+            $validated['leave_type_id'],
+            $validated['start_date'],
+            $validated['end_date'],
+            $request->boolean('is_half_day')
+        );
+
+        if ($check['error'] !== null) {
+            return redirect()
+                ->route('org.portal.app', ['orgSlug' => $this->slugFor($organization), 'section' => 'leaves'])
+                ->withInput()
+                ->withErrors(['start_date' => $check['error']]);
+        }
 
         LeaveRequest::query()->create([
             'organization_id' => $organization->id,
             'user_id' => $user->id,
-            'leave_type_id' => $validated['leave_type_id'] ?? null,
+            'leave_type_id' => $validated['leave_type_id'],
             'start_date' => $validated['start_date'],
             'end_date' => $validated['end_date'],
+            'days_count' => $check['days_count'],
+            'is_half_day' => $check['is_half_day'],
             'reason' => trim($validated['reason']),
             'status' => 'pending',
+            'source_channel' => 'portal',
         ]);
 
         return redirect()
             ->route('org.portal.app', ['orgSlug' => $this->slugFor($organization), 'section' => 'leaves'])
-            ->with('status', 'Leave request submitted for HR / Manager approval.');
+            ->with('status', "Leave request submitted for {$check['days_count']} day(s) — pending HR / Manager approval.");
     }
 
     public function storeWfh(Request $request, string $orgSlug): RedirectResponse

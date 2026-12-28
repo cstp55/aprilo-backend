@@ -279,6 +279,7 @@ async function runAction(fn, fallbackMsg = 'Saved') {
 
 // Computed views
 const activePipelineCount = computed(() => data.value.applications.filter((a) => a.stage !== 'rejected').length);
+const careerPortalCount = computed(() => data.value.applications.filter((a) => a.stage !== 'rejected' && a.source === 'career_page').length);
 const bestFitCount = computed(() => data.value.applications.filter((a) => a.stage !== 'rejected' && (a.ai_fit_category === 'best_fit' || a.ai_match_score >= 80)).length);
 const rejectedCount = computed(() => data.value.applications.filter((a) => a.stage === 'rejected').length);
 
@@ -286,6 +287,7 @@ const filteredApplications = computed(() => {
     const q = pipelineSearch.value.trim().toLowerCase();
     return data.value.applications.filter((a) => {
         if (pipelineView.value === 'active' && a.stage === 'rejected') return false;
+        if (pipelineView.value === 'career_page' && (a.stage === 'rejected' || a.source !== 'career_page')) return false;
         if (pipelineView.value === 'best_fit' && (a.stage === 'rejected' || (a.ai_fit_category !== 'best_fit' && (a.ai_match_score || 0) < 80))) return false;
         if (pipelineView.value === 'rejected' && a.stage !== 'rejected') return false;
         const jobOk = selectedJobFilter.value === 'all' || a.job_posting_id === selectedJobFilter.value;
@@ -630,6 +632,9 @@ onMounted(loadWorkspace);
                             <div class="btn-row">
                                 <button type="button" :class="['btn-xs', pipelineView === 'active' ? 'dark' : 'outline']" @click="pipelineView = 'active'">
                                     Active Pipeline ({{ activePipelineCount }})
+                                </button>
+                                <button type="button" :class="['btn-xs', pipelineView === 'career_page' ? 'blue' : 'outline']" @click="pipelineView = 'career_page'">
+                                    Career Portal ({{ careerPortalCount }})
                                 </button>
                                 <button type="button" :class="['btn-xs', pipelineView === 'best_fit' ? 'green' : 'outline']" @click="pipelineView = 'best_fit'">
                                     Best Fit Pool ({{ bestFitCount }})

@@ -46,6 +46,12 @@ class NavigationService
                         'active' => request()->routeIs('admin.roles*'),
                     ],
                     [
+                        'title' => 'Firestore Analytics',
+                        'route' => 'admin.super.analytics',
+                        'icon' => 'bar-chart-2',
+                        'active' => request()->routeIs('admin.super.analytics*'),
+                    ],
+                    [
                         'title' => 'Chat & Token Monitoring',
                         'route' => 'admin.super.monitoring',
                         'icon' => 'activity',
@@ -86,6 +92,12 @@ class NavigationService
                         'route' => 'admin.super.whatsapp-campaigns',
                         'icon' => 'message-circle',
                         'active' => request()->routeIs('admin.super.whatsapp-campaigns*') || request()->routeIs('admin.super.marketing*'),
+                    ],
+                    [
+                        'title' => 'Aprilo Sales Console',
+                        'route' => 'admin.sales.dashboard',
+                        'icon' => 'trending-up',
+                        'active' => request()->routeIs('admin.sales*'),
                     ],
                     [
                         'title' => 'Aprilo Support Settings',
@@ -169,13 +181,24 @@ class NavigationService
             ];
         }
 
-        // 3. AI & Knowledge (Aprilo AI & Chatbot)
+        // 3. AI & Knowledge (Aprilo AI & Chatbot — only shown inside Aprilo AI & Chat product context)
         $aiItems = [];
 
-        // For owner, only show if they have an active AI/chatbot/support product (not ecommerce-only)
-        // Dedicated HR roles never see Chatbot / Knowledge / Live Chat items
-        $isDedicatedHrRole = in_array($user->role_slug, ['hr_admin', 'dept_manager', 'hr_recruiter', 'recruitment_manager'], true);
-        $canAccessAiKnowledge = ! $isDedicatedHrRole && (
+        // Dedicated HR & Employee roles never see Chatbot / Knowledge / Live Chat items.
+        // Also hide outside the Aprilo AI & Chat product context so Aprilo HR / Platform / Commerce sidebars stay clean.
+        $isDedicatedHrRole = in_array($user->role_slug, ['hr_admin', 'dept_manager', 'hr_recruiter', 'recruitment_manager', 'employee'], true);
+        $isAiChatContext = request()->routeIs(
+            'admin.dashboard',
+            'admin.sources*',
+            'admin.settings.agent',
+            'admin.settings.deploy',
+            'admin.chat*',
+            'admin.agents*',
+            'admin.escalations*',
+            'admin.logs*',
+            'admin.monitoring*'
+        );
+        $canAccessAiKnowledge = ! $isDedicatedHrRole && $isAiChatContext && (
             ! $owner
             || ($organization?->hasActiveProductCategory('ai_support') || $organization?->hasActiveProductCategory('chatbot') || $organization?->hasActiveProductCategory('support_saas'))
         );
@@ -284,6 +307,12 @@ class NavigationService
                         'route' => 'admin.hr.workflows',
                         'icon' => 'git-branch',
                         'active' => request()->routeIs('admin.hr.workflows'),
+                    ],
+                    [
+                        'title' => 'Sourcing Plugins & Web Search',
+                        'route' => 'admin.hr.sources',
+                        'icon' => 'plug',
+                        'active' => request()->routeIs('admin.hr.sources*'),
                     ],
                     [
                         'title' => 'Candidate Pipeline',

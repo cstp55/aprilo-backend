@@ -5,8 +5,10 @@ use App\Http\Controllers\Admin\AdminConsoleController;
 use App\Http\Controllers\Admin\EcommerceAdminController;
 use App\Http\Controllers\Admin\EmployeeSelfServiceController;
 use App\Http\Controllers\Admin\HrAdminController;
+use App\Http\Controllers\Admin\HrSourceSettingsController;
 use App\Http\Controllers\Admin\HrWorkspaceApiController;
 use App\Http\Controllers\Admin\RoleManagementController;
+use App\Http\Controllers\Admin\SalesAdminController;
 use App\Http\Controllers\Admin\SuperAdminController;
 use App\Http\Controllers\Admin\WhatsAppCampaignController;
 use App\Http\Controllers\Admin\AgentSupportController;
@@ -59,6 +61,8 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
             Route::post('/organizations/{organization}/subscriptions', [SuperAdminController::class, 'grantSubscription'])->name('organizations.subscriptions.store');
             Route::patch('/organizations/{organization}/subscriptions/{subscription}/payment-status', [SuperAdminController::class, 'updatePaymentStatus'])->name('organizations.subscriptions.payment-status');
             Route::get('/revenue', [SuperAdminController::class, 'revenue'])->name('revenue');
+            Route::get('/analytics', [SuperAdminController::class, 'analytics'])->name('analytics');
+            Route::post('/analytics/refresh', [SuperAdminController::class, 'refreshAnalytics'])->name('analytics.refresh');
             Route::get('/monitoring', [SuperAdminController::class, 'chatMonitoring'])->name('monitoring');
             Route::post('/monitoring/sync-firebase', [SuperAdminController::class, 'syncFirebaseMonitoring'])->name('monitoring.sync-firebase');
             Route::get('/organizations/{organization}/monitoring', [SuperAdminController::class, 'organizationChatMonitoring'])->name('organizations.monitoring');
@@ -94,6 +98,11 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
             Route::delete('/organizations/{organization}/products/{product}', [ProductManagementController::class, 'revokeOrganizationProduct'])->name('organizations.products.destroy');
         });
         Route::get('/super', function () { return redirect()->route('admin.super.dashboard'); })->name('super');
+
+        // Aprilo Sales Console Routes
+        Route::prefix('sales')->name('sales.')->group(function (): void {
+            Route::get('/', [SalesAdminController::class, 'dashboard'])->name('dashboard');
+        });
 
         // E-commerce Routes
         Route::prefix('ecommerce')->name('ecommerce.')->group(function (): void {
@@ -195,6 +204,14 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
             Route::get('/intelligence', [HrAdminController::class, 'dashboard'])->defaults('section', 'intelligence')->middleware($hrViewMiddleware)->name('intelligence');
             Route::get('/mail', [HrAdminController::class, 'dashboard'])->defaults('section', 'mail')->middleware($hrViewMiddleware)->name('mail');
             Route::get('/settings', [HrAdminController::class, 'dashboard'])->defaults('section', 'settings')->middleware($hrViewMiddleware)->name('settings');
+
+            // Pluggable HR Sourcing Connectors (LinkedIn, Naukri, Web Search & Future Custom Plugins)
+            Route::get('/sources', [HrSourceSettingsController::class, 'index'])->middleware($hrViewMiddleware)->name('sources');
+            Route::post('/sources/web-search', [HrSourceSettingsController::class, 'runWebSearch'])->middleware($hrViewMiddleware)->name('sources.web-search');
+            Route::put('/sources/{sourceConnection}', [HrSourceSettingsController::class, 'update'])->middleware($hrViewMiddleware)->name('sources.update');
+            Route::post('/sources/plugins', [HrSourceSettingsController::class, 'storePlugin'])->middleware($hrViewMiddleware)->name('sources.plugins.store');
+            Route::post('/sources/{sourceConnection}/test', [HrSourceSettingsController::class, 'test'])->middleware($hrViewMiddleware)->name('sources.test');
+            Route::delete('/sources/{sourceConnection}', [HrSourceSettingsController::class, 'destroy'])->middleware($hrViewMiddleware)->name('sources.destroy');
 
             Route::post('/departments', [HrAdminController::class, 'storeDepartment'])
                 ->middleware('permission:hr.departments.manage,employee.validate')
