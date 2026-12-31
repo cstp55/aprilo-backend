@@ -438,3 +438,6 @@ Route::domain('{orgSlug}.apriloinfotech.com')
         Route::post('/login', [\App\Http\Controllers\Hr\OrgPortalController::class, 'login'])->name('org.subdomain.login');
         Route::get('/app', [\App\Http\Controllers\Hr\OrgPortalController::class, 'app'])->name('org.subdomain.app');
     });
+
+// Aprilo Platform Control Panel (additive)
+require __DIR__.'/platform_web.php';

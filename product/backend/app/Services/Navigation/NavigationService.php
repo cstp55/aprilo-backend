@@ -40,6 +40,12 @@ class NavigationService
                         'active' => request()->routeIs('admin.super.products*'),
                     ],
                     [
+                        'title' => 'Platform Control Panel',
+                        'route' => 'admin.super.platform.index',
+                        'icon' => 'layers',
+                        'active' => request()->routeIs('admin.super.platform*'),
+                    ],
+                    [
                         'title' => 'Roles & RBAC',
                         'route' => 'admin.roles',
                         'icon' => 'shield',
