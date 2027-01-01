@@ -404,9 +404,10 @@ class SuperAdminController extends Controller
             ],
         ]);
 
-        if (App::environment(['local', 'testing'])) {
+        try {
+            @set_time_limit(120);
             ProcessKnowledgeSource::dispatchSync($source->id);
-        } else {
+        } catch (\Throwable $e) {
             ProcessKnowledgeSource::dispatch($source->id);
         }
 

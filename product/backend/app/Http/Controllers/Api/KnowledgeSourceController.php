@@ -18,6 +18,18 @@ class KnowledgeSourceController extends Controller
     {
         $this->authorizeAdmin($request);
 
+        // Automatically index any pending uploaded sources for this organization
+        $pending = KnowledgeSource::where('organization_id', $request->user()->organization_id)
+            ->where('status', 'uploaded')
+            ->limit(3)
+            ->get();
+        foreach ($pending as $pendingSource) {
+            try {
+                ProcessKnowledgeSource::dispatchSync($pendingSource->id);
+            } catch (\Throwable $e) {
+            }
+        }
+
         $sources = KnowledgeSource::query()
             ->withCount('chunks')
             ->where('organization_id', $request->user()->organization_id)
@@ -93,9 +105,12 @@ class KnowledgeSourceController extends Controller
             ],
         ]);
 
-        if (App::environment(['local', 'testing'])) {
+        // Always parse, chunk, and generate vector embeddings synchronously on upload
+        // so cPanel/production database-queue deployments without a daemon worker index immediately
+        try {
+            @set_time_limit(120);
             ProcessKnowledgeSource::dispatchSync($source->id);
-        } else {
+        } catch (\Throwable $e) {
             ProcessKnowledgeSource::dispatch($source->id);
         }
 

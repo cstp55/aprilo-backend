@@ -8,8 +8,12 @@ class EmbeddingService
     {
     }
 
-    public function embed(string $text): array
+    public function embed(string $text, ?string $organizationId = null): array
     {
+        if ($this->provider instanceof GeminiAiProvider) {
+            return $this->provider->createEmbedding($text, $organizationId);
+        }
+
         return $this->provider->createEmbedding($text);
     }
 }

@@ -17,6 +17,7 @@ use App\Models\WidgetConversationMessage;
 use App\Services\AI\AiAnswerService;
 use App\Services\AI\SensitivityClassifier;
 use App\Services\Firebase\FirebaseSyncService;
+use App\Services\Knowledge\RetrievalService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -28,6 +29,7 @@ class WidgetChatController extends Controller
     public function __construct(
         private readonly AiAnswerService $aiService,
         private readonly FirebaseSyncService $firebaseSyncService,
+        private readonly RetrievalService $retrievalService,
     ) {
     }
 
@@ -591,6 +593,10 @@ class WidgetChatController extends Controller
      */
     public function chat(Request $request): JsonResponse
     {
+        if (!$request->filled('question_text') && $request->filled('question')) {
+            $request->merge(['question_text' => $request->input('question')]);
+        }
+
         $validated = $request->validate([
             'question_text' => ['required', 'string', 'max:2000'],
         ]);
@@ -1043,13 +1049,15 @@ class WidgetChatController extends Controller
         $assistantName = $settings?->assistant_name ?: ($org->name . ' Assistant');
 
         $cleanQuery = strtolower(trim($questionText));
-        $isGreeting = (bool) preg_match('/^(hi|hello|hey|greetings|good\s+(morning|afternoon|evening)|hola)(\s*|[!?.].*)$/i', $cleanQuery);
-        $isHelpQuery = (bool) preg_match('/^(how\s+can\s+you\s+help(\s+me)?|what\s+can\s+you\s+do|who\s+are\s+you|help\s*me?)(\s*|[!?.].*)$/i', $cleanQuery);
+        $isGreeting = (bool) preg_match('/^(hi|hello|hey|greetings|good\s+(morning|afternoon|evening)|hola)[\s!?.]*$/i', $cleanQuery);
+        $isHelpQuery = (bool) preg_match('/^(how\s+can\s+you\s+help(\s+me)?|what\s+can\s+you\s+do|who\s+are\s+you|help\s*me?)[\s!?.]*$/i', $cleanQuery);
 
         $welcomeMessage = trim($settings?->welcome_message ?? '');
         if ($isGreeting || $isHelpQuery) {
             if ($isGreeting) {
-                if (!empty($welcomeMessage)) {
+                $isEnglishGreeting = (bool) preg_match('/^(hi|hello|hey|greetings|good\s+(morning|afternoon|evening))[\s!?.]*$/i', $cleanQuery);
+                $welcomeHasNonLatin = $welcomeMessage !== '' && (bool) preg_match('/[\p{Arabic}\p{Devanagari}\p{Bengali}\p{Cyrillic}\p{Han}]/u', $welcomeMessage);
+                if (!empty($welcomeMessage) && !($isEnglishGreeting && $welcomeHasNonLatin)) {
                     $replyText = $welcomeMessage;
                 } else {
                     $replyText = "Hello! I am {$assistantName}, the virtual assistant for {$org->name}. How can I assist you today?";
@@ -1137,40 +1145,14 @@ class WidgetChatController extends Controller
             }
         }
 
-        // 3. Fallback / Standard RAG retrieval against documents
-        $chunks = KnowledgeChunk::query()
-            ->with('source')
-            ->where('organization_id', $org->id)
-            ->whereHas('source', fn ($query) => $query->where('status', 'indexed')->where('access_scope', '!=', 'hr_only'))
-            ->latest('created_at')
-            ->limit(100)
-            ->get();
+        // 3. Hybrid Vector Embedding + Keyword RAG retrieval scoped strictly to this organization
+        $contexts = $this->retrievalService->retrieveForOrganization(
+            organizationId: (string) $org->id,
+            question: $questionText,
+            limit: 5,
+            excludeHrOnly: true
+        );
 
-        $terms = $this->extractTerms($questionText);
-        $ranked = [];
-
-        foreach ($chunks as $chunk) {
-            if (!$chunk->source) {
-                continue;
-            }
-
-            $score = $this->calculateScore($terms, $questionText, $chunk->chunk_text, $chunk->source->title);
-
-            if ($score <= 0) {
-                continue;
-            }
-
-            $ranked[] = [
-                'chunk' => $chunk,
-                'source' => $chunk->source,
-                'score' => $score,
-                'excerpt' => $chunk->chunk_text,
-            ];
-        }
-
-        // Sort by score descending
-        usort($ranked, fn ($a, $b) => $b['score'] <=> $a['score']);
-        $contexts = array_slice($ranked, 0, 5);
         $aiResult = $this->aiService->answer($questionText, $contexts, [
             'organization' => $org,
             'settings' => $org->settings,
@@ -1248,6 +1230,13 @@ class WidgetChatController extends Controller
             $conv = WidgetConversation::find($request->input('conversation_id'));
             if ($conv && $conv->organization) {
                 return $conv->organization;
+            }
+        }
+
+        if (empty($widgetKey)) {
+            $sanctumUser = $request->user('sanctum');
+            if ($sanctumUser && $sanctumUser->organization) {
+                return $sanctumUser->organization;
             }
         }
 

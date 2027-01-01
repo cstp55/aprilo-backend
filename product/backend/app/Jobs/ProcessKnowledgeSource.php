@@ -62,7 +62,7 @@ class ProcessKnowledgeSource implements ShouldQueue
             foreach ($chunks as $index => $chunk) {
                 $embedding = null;
                 try {
-                    $embedding = $embeddings->embed($chunk);
+                    $embedding = $embeddings->embed($chunk, (string) $source->organization_id);
                 } catch (Throwable $e) {
                     Log::warning('Failed to generate embedding for chunk: ' . $e->getMessage());
                 }

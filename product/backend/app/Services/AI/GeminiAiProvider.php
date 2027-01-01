@@ -13,7 +13,8 @@ class GeminiAiProvider implements AiProviderInterface
     {
         $settings = $policy['settings'] ?? ($policy['organization']?->settings ?? $this->getSettings());
         $orgDetails = trim($settings->organization_details ?? '');
-        
+        $queryLanguage = $this->detectQueryLanguage($question);
+
         // Strict context enforcement: if active, no retrieved documents, AND no organization metadata, fail back immediately
         if ($settings->strict_context_enforcement && empty($context) && empty($orgDetails)) {
             return [
@@ -24,20 +25,22 @@ class GeminiAiProvider implements AiProviderInterface
             ];
         }
 
-        // Limit context to top 3 items to optimize token usage and keep context summarized
-        $slicedContext = array_values(array_slice($context, 0, 3));
-        $contextText = "";
+        // Include up to top 5 retrieved RAG chunks with full paragraph context (up to 1200 UTF-8 chars each)
+        $slicedContext = array_values(array_slice($context, 0, 5));
+        $contextText = '';
         $sources = [];
 
         foreach ($slicedContext as $index => $item) {
             $label = '[' . ($index + 1) . ']';
-            $contextText .= "$label Document Title: " . ($item['source']->title ?? 'Unknown') . "\n";
-            // Clean excerpt and limit to a concise length to save input tokens
-            $excerpt = $this->cleanExcerpt($item['excerpt'] ?? '');
-            if (strlen($excerpt) > 200) {
-                $excerpt = substr($excerpt, 0, 200) . '...';
+            $docTitle = $item['source']->title ?? 'Knowledge Document';
+            $rawChunkText = $item['chunk']->chunk_text ?? ($item['excerpt'] ?? '');
+            $excerpt = $this->cleanExcerpt((string) $rawChunkText);
+            if (mb_strlen($excerpt) > 1200) {
+                $excerpt = mb_substr($excerpt, 0, 1200) . '...';
             }
-            $contextText .= "Excerpt: $excerpt\n\n";
+
+            $contextText .= "{$label} Document Title: {$docTitle}\n";
+            $contextText .= "Content: {$excerpt}\n\n";
 
             $sources[] = [
                 'source' => $item['source'] ?? null,
@@ -46,115 +49,152 @@ class GeminiAiProvider implements AiProviderInterface
                 'score' => $item['score'] ?? 0,
                 'semantic_score' => $item['semantic_score'] ?? 0,
                 'lexical_score' => $item['lexical_score'] ?? 0,
-                'excerpt' => $excerpt,
+                'excerpt' => mb_strlen($excerpt) > 320 ? (mb_substr($excerpt, 0, 320) . '...') : $excerpt,
             ];
         }
 
         // Resolve System Instruction prompt based on template or custom value
         $systemPrompt = $this->getSystemPromptFromTemplate($settings);
-
-        // Inject Organization Details & Eligibility Criteria if configured
-        $orgDetails = trim($settings->organization_details ?? '');
         $eligibility = trim($settings->eligibility_criteria ?? '');
 
-        $prompt = "System Instructions:\n";
-        $prompt .= "$systemPrompt\n\n";
+        if (!empty($policy['instruction'])) {
+            $systemPrompt .= "\n" . trim((string) $policy['instruction']);
+        }
+
+        $languageDirective = "CRITICAL LANGUAGE RULE: The user's query is written in {$queryLanguage}. "
+            . "You MUST write your ENTIRE response in {$queryLanguage} (unless the user explicitly asks you to translate into another language). "
+            . "If the user asks in English, you MUST reply strictly in English — even if the Knowledge Base documents, Organization Context, or System Instructions contain another language (accurately translate any relevant retrieved facts into {$queryLanguage}).";
+
+        $prompt = "System Instructions:\n{$systemPrompt}\n\n";
+        $prompt .= "{$languageDirective}\n\n";
+
         if (!empty($orgDetails)) {
-            $prompt .= "Organization Context & Services:\n$orgDetails\n\n";
+            $prompt .= "Organization Context & Services:\n{$orgDetails}\n\n";
         }
         if (!empty($eligibility)) {
-            $prompt .= "Role Limitations, Guardrails & Policies:\n$eligibility\n\n";
+            $prompt .= "Role Limitations, Guardrails & Policies:\n{$eligibility}\n\n";
         }
 
         if (!empty($contextText)) {
-            $prompt .= "--- RELEVANT KNOWLEDGE BASE CONTEXT ---\n$contextText\n\n";
+            $prompt .= "--- RETRIEVED RAG KNOWLEDGE BASE CONTEXT (PRIMARY SOURCE OF TRUTH) ---\n{$contextText}\n";
         }
 
         $prompt .= "Rules for Response:\n";
-        $prompt .= "- Answer the user's question using the provided System Instructions, Organization Context, Role Limitations, and Knowledge Base as your source of truth.\n";
+        $prompt .= "- ALWAYS reply in {$queryLanguage}, matching the language of the user's question.\n";
+        $prompt .= "- Ground your answer strictly in the RETRIEVED RAG KNOWLEDGE BASE CONTEXT and Organization Context above.\n";
         if (!empty($slicedContext)) {
-            $prompt .= "- Cite your document sources in your answer using bracketed numbers like [1], [2] when referencing information from the knowledge base.\n";
+            $prompt .= "- Prioritize the retrieved Knowledge Base passages over generic assumptions, and cite referenced passages using bracketed numbers like [1], [2].\n";
         }
         if ($settings->strict_context_enforcement) {
-            $prompt .= "- Do not invent medical claims, pricing, doctor credentials, or hospital affiliations not supported by the context.\n";
-            $prompt .= "- If a specific fact cannot be answered from the provided sources, follow the human handoff or limitation rules defined in the System Instructions.\n";
+            $prompt .= "- Do not invent facts, pricing, policies, or credentials not supported by the provided context.\n";
+            $prompt .= "- If a specific fact is not present in the Knowledge Base or Organization Context, state clearly what cannot be confirmed and offer to connect with a live human support agent.\n";
         }
         $prompt .= "- Follow the persona, style, and tone specified in the System Instructions.\n\n";
 
-        $prompt .= "--- QUESTION ---\n$question\n\n";
-        $prompt .= "Answer:";
+        $prompt .= "--- USER QUESTION ({$queryLanguage}) ---\n{$question}\n\n";
+        $prompt .= "Answer (in {$queryLanguage}):";
 
-        // Call Gemini API using dynamic configurations
-        $apiKey = $settings->gemini_api_key ?: env('GEMINI_API_KEY', 'AQ.Ab8RN6IjC579cJiR1wboeMiUG06Ijkk_EY6ZwK-WnOaDqmeohQ');
-        $model = $settings->gemini_model ?: 'gemini-1.5-flash';
+        $apiKey = trim((string) ($settings->gemini_api_key ?: env('GEMINI_API_KEY', '')));
+        $configuredModel = trim((string) ($settings->gemini_model ?: env('GEMINI_MODEL', 'gemini-2.5-flash')));
+
+        // Build resilient model fallback list (handles retired gemini-1.5-flash rows in DB)
+        $candidateModels = array_values(array_unique(array_filter([
+            in_array($configuredModel, ['gemini-1.5-flash', 'gemini-1.5-flash-latest', ''], true) ? 'gemini-2.5-flash' : $configuredModel,
+            'gemini-2.5-flash',
+            'gemini-2.0-flash',
+        ])));
 
         $answerText = '';
         $answerStatus = 'answered';
+        $promptTokens = 0;
+        $candidatesTokens = 0;
+        $totalTokens = 0;
 
-        try {
-            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
-            
-            $response = Http::timeout(10)
-                ->withoutVerifying()
-                ->withHeaders([
-                    'Content-Type' => 'application/json',
-                    'X-goog-api-key' => $apiKey,
-                ])
-                ->post($url, [
-                    'contents' => [
-                        [
-                            'parts' => [
-                                ['text' => $prompt]
-                            ]
-                        ]
-                    ]
-                ]);
+        if ($apiKey !== '') {
+            foreach ($candidateModels as $model) {
+                try {
+                    $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
 
-            if ($response->successful()) {
-                $json = $response->json();
-                $generatedText = $json['candidates'][0]['content']['parts'][0]['text'] ?? '';
-                if (trim($generatedText) !== '') {
-                    $answerText = trim($generatedText);
-                    if (str_contains($answerText, "I cannot confirm this from approved sources")) {
-                        $answerStatus = 'fallback';
+                    $response = Http::timeout(15)
+                        ->withoutVerifying()
+                        ->withHeaders([
+                            'Content-Type' => 'application/json',
+                            'X-goog-api-key' => $apiKey,
+                        ])
+                        ->post($url, [
+                            'system_instruction' => [
+                                'parts' => [
+                                    ['text' => $systemPrompt . "\n\n" . $languageDirective],
+                                ],
+                            ],
+                            'contents' => [
+                                [
+                                    'parts' => [
+                                        ['text' => $prompt],
+                                    ],
+                                ],
+                            ],
+                            'generationConfig' => [
+                                'temperature' => 0.2,
+                            ],
+                        ]);
+
+                    if ($response->successful()) {
+                        $json = $response->json();
+                        $generatedText = $json['candidates'][0]['content']['parts'][0]['text'] ?? '';
+                        if (trim($generatedText) !== '') {
+                            $answerText = trim($generatedText);
+                            if (str_contains($answerText, 'I cannot confirm this from approved sources')) {
+                                $answerStatus = 'fallback';
+                            }
+                            $promptTokens = (int) ($json['usageMetadata']['promptTokenCount'] ?? 0);
+                            $candidatesTokens = (int) ($json['usageMetadata']['candidatesTokenCount'] ?? 0);
+                            $totalTokens = (int) ($json['usageMetadata']['totalTokenCount'] ?? ($promptTokens + $candidatesTokens));
+                            break;
+                        }
+                    } else {
+                        Log::warning("Gemini API ({$model}) request failed: " . $response->status() . ' ' . $response->body());
+                        // Only retry next model on 404 (retired/unknown model) or 503
+                        if (!in_array($response->status(), [404, 503], true)) {
+                            break;
+                        }
                     }
+                } catch (\Exception $e) {
+                    Log::error("Exception calling Gemini ({$model}): " . $e->getMessage());
                 }
-                $promptTokens = (int) ($json['usageMetadata']['promptTokenCount'] ?? 0);
-                $candidatesTokens = (int) ($json['usageMetadata']['candidatesTokenCount'] ?? 0);
-                $totalTokens = (int) ($json['usageMetadata']['totalTokenCount'] ?? ($promptTokens + $candidatesTokens));
-            } else {
-                Log::warning("Gemini API request failed: " . $response->status() . " " . $response->body());
             }
-        } catch (\Exception $e) {
-            Log::error("Exception calling Gemini: " . $e->getMessage());
         }
 
-        // Fallback generator if Gemini fails or is not configured
+        // Fallback generator if Gemini API key is missing or unreachable
         if (empty($answerText)) {
-            // Intelligent natural language synthesis directly from organization domain knowledge & RAG context
             $answerText = $this->generateOfflineAnswerFromMetadata($question, $orgDetails, $settings, $slicedContext);
-            $answerStatus = 'answered';
+            $answerStatus = empty($slicedContext) && empty($orgDetails) ? 'fallback' : 'answered';
         }
 
-        if (!isset($totalTokens) || $totalTokens === 0) {
+        if ($totalTokens === 0) {
             $promptTokens = max(1, (int) round(strlen($prompt) / 4));
             $candidatesTokens = max(1, (int) round(strlen($answerText) / 4));
             $totalTokens = $promptTokens + $candidatesTokens;
         }
 
         $maxSimilarity = 0.0;
+        $maxHybrid = 0.0;
         foreach ($slicedContext as $item) {
-            $sim = (float)($item['semantic_score'] ?? 0.0);
+            $sim = (float) ($item['semantic_score'] ?? 0.0);
+            $hyb = (float) ($item['score'] ?? 0.0);
             if ($sim > $maxSimilarity) {
                 $maxSimilarity = $sim;
+            }
+            if ($hyb > $maxHybrid) {
+                $maxHybrid = $hyb;
             }
         }
 
         $confidenceLabel = 'low';
         if ($answerStatus !== 'fallback' && !empty($slicedContext)) {
-            if ($maxSimilarity >= 0.82) {
+            if ($maxSimilarity >= 0.78 || $maxHybrid >= 0.65) {
                 $confidenceLabel = 'high';
-            } elseif ($maxSimilarity >= 0.70) {
+            } elseif ($maxSimilarity >= 0.60 || $maxHybrid >= 0.25) {
                 $confidenceLabel = 'medium';
             }
         }
@@ -172,36 +212,57 @@ class GeminiAiProvider implements AiProviderInterface
         ];
     }
 
-    public function createEmbedding(string $text): array
+    public function createEmbedding(string $text, ?string $organizationId = null): array
     {
-        $settings = $this->getSettings();
-        $apiKey = $settings->gemini_api_key ?: env('GEMINI_API_KEY', 'AQ.Ab8RN6IjC579cJiR1wboeMiUG06Ijkk_EY6ZwK-WnOaDqmeohQ');
-        $model = 'text-embedding-004';
+        $cleanText = trim($text);
+        if ($cleanText === '') {
+            return [];
+        }
 
-        try {
-            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:embedContent";
-            $response = Http::timeout(8)
-                ->withHeaders([
-                    'Content-Type' => 'application/json',
-                    'X-goog-api-key' => $apiKey,
-                ])
-                ->post($url, [
-                    'model' => "models/{$model}",
-                    'content' => [
-                        'parts' => [
-                            ['text' => $text]
-                        ]
-                    ]
-                ]);
+        $settings = $organizationId
+            ? (OrganizationSetting::where('organization_id', $organizationId)->first() ?? $this->getSettings())
+            : $this->getSettings();
 
-            if ($response->successful()) {
-                $json = $response->json();
-                return $json['embedding']['values'] ?? [];
-            } else {
-                Log::warning("Gemini Embedding API request failed: " . $response->status() . " " . $response->body());
+        $apiKey = trim((string) ($settings->gemini_api_key ?: env('GEMINI_API_KEY', '')));
+        if ($apiKey === '') {
+            return [];
+        }
+
+        $embeddingModels = ['text-embedding-004', 'gemini-embedding-001'];
+
+        foreach ($embeddingModels as $model) {
+            try {
+                $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:embedContent";
+                $response = Http::timeout(10)
+                    ->withoutVerifying()
+                    ->withHeaders([
+                        'Content-Type' => 'application/json',
+                        'X-goog-api-key' => $apiKey,
+                    ])
+                    ->post($url, [
+                        'model' => "models/{$model}",
+                        'content' => [
+                            'parts' => [
+                                ['text' => mb_substr($cleanText, 0, 8000)],
+                            ],
+                        ],
+                    ]);
+
+                if ($response->successful()) {
+                    $json = $response->json();
+                    $values = $json['embedding']['values'] ?? [];
+                    if (!empty($values)) {
+                        return $values;
+                    }
+                } else {
+                    Log::warning("Gemini Embedding API ({$model}) failed: " . $response->status() . ' ' . $response->body());
+                    if ($response->status() !== 404) {
+                        break;
+                    }
+                }
+            } catch (\Exception $e) {
+                Log::error("Exception calling Gemini Embedding ({$model}): " . $e->getMessage());
             }
-        } catch (\Exception $e) {
-            Log::error("Exception calling Gemini Embedding: " . $e->getMessage());
         }
 
         return [];
@@ -213,21 +274,78 @@ class GeminiAiProvider implements AiProviderInterface
     }
 
     /**
+     * Detect the language of the user's query so Gemini responds in the exact query language.
+     */
+    public function detectQueryLanguage(string $question): string
+    {
+        $q = trim($question);
+        if ($q === '') {
+            return 'English';
+        }
+
+        // Explicit language request override (e.g. "answer in Hindi", "reply in English")
+        if (preg_match('/\b(?:in|into)\s+(english|hindi|arabic|french|spanish|german|russian|bengali|tamil|telugu)\b/i', $q, $m)) {
+            return ucfirst(strtolower($m[1]));
+        }
+
+        if (preg_match('/\p{Devanagari}/u', $q)) {
+            return 'Hindi';
+        }
+        if (preg_match('/\p{Arabic}/u', $q)) {
+            return 'Arabic';
+        }
+        if (preg_match('/\p{Bengali}/u', $q)) {
+            return 'Bengali';
+        }
+        if (preg_match('/\p{Tamil}/u', $q)) {
+            return 'Tamil';
+        }
+        if (preg_match('/\p{Telugu}/u', $q)) {
+            return 'Telugu';
+        }
+        if (preg_match('/\p{Cyrillic}/u', $q)) {
+            return 'Russian';
+        }
+        if (preg_match('/\p{Han}/u', $q)) {
+            return 'Chinese';
+        }
+
+        // Check common European Latin-script stopwords before defaulting Latin queries to English
+        $lower = ' ' . mb_strtolower($q) . ' ';
+        if (preg_match('/\b(hola|gracias|cómo|como\s+puedo|qué|precio|ayuda|necesito|información)\b/u', $lower)) {
+            return 'Spanish';
+        }
+        if (preg_match('/\b(bonjour|merci|comment|combien|besoin|aide|quels\s+sont)\b/u', $lower)) {
+            return 'French';
+        }
+        if (preg_match('/\b(hallo|danke|wie\s+kann|bitte|preis|hilfe)\b/u', $lower)) {
+            return 'German';
+        }
+
+        return 'English';
+    }
+
+    /**
      * Resolves the current organization settings from the active request context.
      */
     private function getSettings(): OrganizationSetting
     {
-        // 1. Check authenticated user
         if (auth()->check()) {
             $user = auth()->user();
             if ($user && $user->organization) {
                 return $user->organization->settings ?? OrganizationSetting::firstOrCreate([
-                    'organization_id' => $user->organization_id
+                    'organization_id' => $user->organization_id,
                 ]);
             }
         }
 
-        // 2. Check widget_key from request
+        $sanctumUser = request()->user('sanctum');
+        if ($sanctumUser && $sanctumUser->organization) {
+            return $sanctumUser->organization->settings ?? OrganizationSetting::firstOrCreate([
+                'organization_id' => $sanctumUser->organization_id,
+            ]);
+        }
+
         $widgetKey = request()->input('widget_key') ?? request()->header('X-Widget-Key');
         if ($widgetKey) {
             $setting = OrganizationSetting::where('public_widget_key', $widgetKey)->first();
@@ -236,28 +354,25 @@ class GeminiAiProvider implements AiProviderInterface
             }
         }
 
-        // 3. Check subdomain parameter
         $subdomain = request()->input('subdomain');
         if ($subdomain) {
-            $org = Organization::where('name', 'like', "%$subdomain%")->first();
+            $org = Organization::where('name', 'like', "%{$subdomain}%")->first();
             if ($org) {
                 return $org->settings ?? OrganizationSetting::firstOrCreate([
-                    'organization_id' => $org->id
+                    'organization_id' => $org->id,
                 ]);
             }
         }
 
-        // 3. Fallback to first organization in database
         $firstOrg = Organization::first();
         if ($firstOrg) {
             return $firstOrg->settings ?? OrganizationSetting::firstOrCreate([
-                'organization_id' => $firstOrg->id
+                'organization_id' => $firstOrg->id,
             ]);
         }
 
-        // 4. Default configuration
         return new OrganizationSetting([
-            'gemini_model' => 'gemini-flash-latest',
+            'gemini_model' => 'gemini-2.5-flash',
             'restriction_template' => 'strict_retrieval',
             'strict_context_enforcement' => true,
         ]);
@@ -268,9 +383,8 @@ class GeminiAiProvider implements AiProviderInterface
      */
     private function getSystemPromptFromTemplate(OrganizationSetting $settings): string
     {
-        $assistantName = $settings->assistant_name ?: 'Aprilo Bot';
-        
-        // Always prioritize user-provided custom system prompt if filled in
+        $assistantName = $settings->assistant_name ?: ($settings->organization?->name ? ($settings->organization->name . ' Assistant') : 'Support Assistant');
+
         if (!empty(trim($settings->custom_system_prompt ?? ''))) {
             return trim($settings->custom_system_prompt);
         }
@@ -278,23 +392,23 @@ class GeminiAiProvider implements AiProviderInterface
         switch ($settings->restriction_template) {
             case 'hr_policy':
                 return "You are an HR Assistant named {$assistantName}. Answer questions regarding employee benefits, leaves, and policies using the provided context. Keep it direct and professional.";
-            
+
             case 'general_faq':
                 return "You are a helpful customer FAQ assistant named {$assistantName}. Use the provided context to answer questions about our services and guidelines.";
-            
+
             case 'custom':
                 return "You are {$assistantName}, a helpful organizational assistant.";
-            
+
             case 'strict_retrieval':
             default:
-                return "You are {$assistantName}, representing the organization. Answer the user's question strictly using the provided context. Do not use external knowledge or general facts.";
+                return "You are {$assistantName}, representing the organization. Answer the user's question strictly using the provided Knowledge Base and Organization Context. Do not invent facts outside the provided context.";
         }
     }
 
     private function cleanExcerpt(string $excerpt): string
     {
         $excerpt = trim(preg_replace('/\s+/', ' ', $excerpt) ?? $excerpt);
-        return rtrim($excerpt, '.') . '.';
+        return $excerpt !== '' ? (rtrim($excerpt, '.') . '.') : '';
     }
 
     private function generateOfflineAnswerFromMetadata(string $question, string $orgDetails, OrganizationSetting $settings, array $slicedContext = []): string
@@ -303,98 +417,67 @@ class GeminiAiProvider implements AiProviderInterface
         $assistantName = $settings->assistant_name ?: 'Assistant';
         $org = $settings->organization;
         $orgName = $org?->name ?: 'our organization';
-        $systemPrompt = trim($settings->custom_system_prompt ?? '');
-        $guardrails = trim($settings->eligibility_criteria ?? '');
-        $orgContext = trim($orgDetails ?: ($settings->organization_details ?? ''));
         $whatsappUrl = $settings->getWhatsAppDirectUrl();
         $waNumber = $settings->whatsapp_number ?: $settings->whatsapp_sender_phone;
 
         // 1. Live human / team connection request
-        if (preg_match('/\b(connect(\s+with|\s+to)?\s+(the\s+)?team|talk\s+to|speak\s+with|human|agent|coordinator|specialist|person|representative|support team|connect to agent)\b/i', $lower)) {
-            $response = "I would be glad to connect you with our {$orgName} patient coordination team! Could you please share your **Name** and the **Reason** for your enquiry?";
+        if (preg_match('/\b(connect(\s+with|\s+to)?\s+(the\s+)?team|talk\s+to|speak\s+with|human\s+agent|live\s+agent|support\s+team|connect\s+to\s+agent)\b/i', $lower)) {
+            $response = "I would be glad to connect you with our **{$orgName}** support team! Could you please share your **Name** and the **Reason** for your enquiry?";
             if ($whatsappUrl) {
-                $response .= "\n\nYou can also message us directly on [WhatsApp]({$whatsappUrl})" . ($waNumber ? " at {$waNumber}" : "") . ".";
+                $response .= "\n\nYou can also message us directly on [WhatsApp]({$whatsappUrl})" . ($waNumber ? " at {$waNumber}" : '') . '.';
             }
             return $response;
         }
 
-        // 2. Greetings
-        if (preg_match('/^(hi|hello|hey|greetings|good\s+(morning|afternoon|evening)|hola)(\s*|[!?.].*)$/i', $lower)) {
-            if (!empty($settings->welcome_message)) {
+        // 2. Standalone Greetings ONLY
+        if (preg_match('/^(hi|hello|hey|greetings|good\s+(morning|afternoon|evening)|hola)[\s!?.]*$/i', $lower)) {
+            if (!empty($settings->welcome_message) && $this->detectQueryLanguage($settings->welcome_message) === $this->detectQueryLanguage($question)) {
                 return $settings->welcome_message;
             }
-            return "Hello! Welcome to **{$orgName}**. I am {$assistantName}, your dedicated virtual assistant. How may I assist you today?";
+            return "Hello! Welcome to **{$orgName}**. I am {$assistantName}, your virtual assistant. How may I assist you today?";
         }
 
-        // 3. Medical Visa / Travel / India Treatment application
-        $isVisaQuery = str_contains($lower, 'visa') || str_contains($lower, 'apply') || str_contains($lower, 'medial') || str_contains($lower, 'medical') || str_contains($lower, 'invitation') || str_contains($lower, 'travel') || str_contains($lower, 'passport');
-        if ($isVisaQuery && (str_contains(strtolower($orgName), 'health') || str_contains(strtolower($orgDetails), 'patient') || str_contains(strtolower($orgDetails), 'medical'))) {
-            $visaText = "Welcome to **{$orgName}**! We provide comprehensive medical visa and international patient coordination services for treatments in India:\n\n" .
-                "• **Hospital Visa Invitation Letter:** We coordinate directly with top accredited hospitals in India to issue official Medical Visa Invitation Letters for you and your attendant.\n" .
-                "• **Medical Report Review & Quotes:** Share your medical reports to receive doctor opinions and transparent treatment estimates before traveling.\n" .
-                "• **Travel & Arrival Assistance:** We coordinate flight planning, airport transfers, local accommodation, and priority hospital appointments.\n\n" .
-                "Would you like us to review your reports or connect you with a patient coordinator?";
-            return $visaText;
-        }
-
-        // 4. Hospital & Doctor coordination
-        $isHospitalQuery = str_contains($lower, 'hospital') || str_contains($lower, 'doctor') || str_contains($lower, 'specialist') || str_contains($lower, 'surgeon') || str_contains($lower, 'appointment');
-        if ($isHospitalQuery) {
-            return "At **{$orgName}**, we partner with premier multi-specialty hospitals and leading surgeons across India. We help you obtain:\n\n" .
-                "• Doctor profiles and specialist recommendations\n" .
-                "• Second medical opinions from senior specialists\n" .
-                "• Priority appointment scheduling and treatment planning\n\n" .
-                "Would you like us to review your medical reports for a doctor recommendation?";
-        }
-
-        // 5. Treatment cost & estimates
-        $isCostQuery = str_contains($lower, 'cost') || str_contains($lower, 'price') || str_contains($lower, 'estimate') || str_contains($lower, 'quote') || str_contains($lower, 'fee');
-        if ($isCostQuery) {
-            return "Treatment costs in India vary based on the procedure, medical specialty, and selected hospital. **{$orgName}** coordinates complimentary, transparent treatment estimates directly from accredited partner hospitals.\n\n" .
-                "Please share your medical requirements or reports, and our coordination team will arrange an estimate for you.";
-        }
-
-        // 6. Contact / WhatsApp inquiry
-        if (str_contains($lower, 'contact') || str_contains($lower, 'whatsapp') || str_contains($lower, 'phone') || str_contains($lower, 'reach') || str_contains($lower, 'call') || str_contains($lower, 'email')) {
-            if ($whatsappUrl) {
-                return "You can reach the **{$orgName}** team directly on WhatsApp" . ($waNumber ? " ({$waNumber})" : "") . ":\n\n" .
-                    "[Connect on WhatsApp]({$whatsappUrl})\n\n" .
-                    "Or request to speak with a live coordinator right here in this chat!";
-            }
-            return "You can reach the **{$orgName}** coordination team directly by asking to connect with a live agent right here in this chat!";
-        }
-
-        // 7. Check RAG Context chunks if available
+        // 3. ALWAYS prioritize retrieved RAG Knowledge Base chunks first!
         if (!empty($slicedContext)) {
-            $relevantSentences = [];
-            foreach ($slicedContext as $item) {
-                $excerpt = $item['excerpt'] ?? '';
-                $clean = $this->cleanRawMetadataHeaders($excerpt, $orgName);
-                if (strlen($clean) > 20 && !str_contains($clean, 'Never reveal passwords') && !str_contains($clean, 'Step 1:')) {
-                    $relevantSentences[] = $clean;
+            $relevantSnippets = [];
+            foreach (array_slice($slicedContext, 0, 2) as $idx => $item) {
+                $rawText = $item['chunk']->chunk_text ?? ($item['excerpt'] ?? '');
+                $clean = $this->cleanRawMetadataHeaders((string) $rawText, $orgName);
+                if (mb_strlen($clean) > 20 && !str_contains($clean, 'Never reveal passwords')) {
+                    $label = '[' . ($idx + 1) . ']';
+                    $relevantSnippets[] = mb_substr($clean, 0, 600) . " {$label}";
                 }
             }
 
-            if (!empty($relevantSentences)) {
-                $firstInfo = $relevantSentences[0];
-                return "Regarding your enquiry at **{$orgName}**:\n\n" . $firstInfo . "\n\nHow else can I assist you today?";
+            if (!empty($relevantSnippets)) {
+                return "Based on **{$orgName}**'s knowledge base:\n\n" . implode("\n\n", $relevantSnippets);
             }
         }
 
-        // 8. Services / Offerings general overview
-        if (str_contains($lower, 'service') || str_contains($lower, 'what do you do') || str_contains($lower, 'offer') || str_contains($lower, 'about')) {
-            return "Welcome to **{$orgName}**! We assist patients and their families explore medical treatment options by coordinating access to accredited hospitals, specialist doctors, medical opinions, treatment estimates, visa assistance, and travel arrangements.\n\nHow may we assist you today?";
+        // 4. Contact / WhatsApp inquiry
+        if (preg_match('/\b(contact|whatsapp|phone|reach|call|email)\b/i', $lower)) {
+            if ($whatsappUrl) {
+                return "You can reach the **{$orgName}** team directly on WhatsApp" . ($waNumber ? " ({$waNumber})" : '') . ":\n\n"
+                    . "[Connect on WhatsApp]({$whatsappUrl})\n\n"
+                    . "Or ask to connect with a live support agent right here in this chat.";
+            }
+            return "You can reach the **{$orgName}** team directly by asking to connect with a live support agent right here in this chat.";
         }
 
-        // 9. Default friendly response
-        return "Welcome to **{$orgName}**. I am {$assistantName}, your dedicated assistant. How may I assist you today? You can ask about our services, hospital coordination, doctor opinions, visa guidance, or request to connect with a coordinator.";
+        // 5. Organization description fallback if configured
+        if (!empty($orgDetails)) {
+            $cleanOrg = $this->cleanRawMetadataHeaders($orgDetails, $orgName);
+            if (mb_strlen($cleanOrg) > 20) {
+                return mb_substr($cleanOrg, 0, 500) . "\n\nWould you like me to connect you with a support agent for more details?";
+            }
+        }
+
+        return "Welcome to **{$orgName}**. I could not find a specific match for that question in our indexed knowledge base yet. Please try rephrasing your question or ask to connect with a live support agent.";
     }
 
     private function cleanRawMetadataHeaders(string $rawText, string $orgName): string
     {
         $text = $rawText;
-
-        // Strip internal role definitions and prompt directives
         $text = preg_replace('/You are the official AI assistant for [^.]+\./i', '', $text);
         $text = preg_replace('/^Organization Name:\s*.*$/im', '', $text);
         $text = preg_replace('/^Website:\s*.*$/im', '', $text);
@@ -409,10 +492,8 @@ class GeminiAiProvider implements AiProviderInterface
         $text = preg_replace('/^Step \d+:\s*.*$/im', '', $text);
         $text = preg_replace('/^Whenever a visitor asks to speak with.*$/im', '', $text);
         $text = preg_replace('/^Our system provides two options:.*$/im', '', $text);
+        $text = preg_replace("/\n{3,}/", "\n\n", trim((string) $text));
 
-        // Compress multiple blank lines
-        $text = preg_replace("/\n{3,}/", "\n\n", trim($text));
-
-        return $text;
+        return (string) $text;
     }
 }
