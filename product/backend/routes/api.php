@@ -526,3 +526,6 @@ Route::prefix('v1/commerce')->group(function (): void {
 // Public Website & Campaign Demo Lead Ingestion (Mirrors Firestore `leads` into MySQL `marketing_leads` for Super Admin Dashboard)
 Route::post('/public/website-leads', [\App\Http\Controllers\Api\PublicWebsiteLeadController::class, 'store'])
     ->middleware('throttle:60,1');
+
+// Aprilo Platform Control Plane (additive)
+require __DIR__.'/platform.php';
