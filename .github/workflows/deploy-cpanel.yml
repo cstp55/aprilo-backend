@@ -111,33 +111,54 @@ jobs:
           SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
           SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
           SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '22' }}
+          SSH_KEY: ${{ secrets.CPANEL_SSH_KEY }}
+          SSH_PASSWORD: ${{ secrets.CPANEL_SSH_PASSWORD }}
           DEPLOY_PATH: ${{ secrets.CPANEL_PROD_PATH }}
-          PHP_BIN: ${{ secrets.CPANEL_PHP_BIN || 'php' }}
+          PHP_BIN: ${{ secrets.CPANEL_PHP_BIN }}
         run: |
+          TARGET_PATH="${DEPLOY_PATH:-/home/${SSH_USER}/app.apriloinfotech.com}"
           mkdir -p ~/.ssh
-          echo "${{ secrets.CPANEL_SSH_KEY }}" > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
-          ssh-keyscan -p "$SSH_PORT" "$SSH_HOST" >> ~/.ssh/known_hosts
+          ssh-keyscan -p "$SSH_PORT" "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
 
-          scp -P "$SSH_PORT" release.tar.gz "${SSH_USER}@${SSH_HOST}:${DEPLOY_PATH}/release.tar.gz"
-
-          ssh -p "$SSH_PORT" "${SSH_USER}@${SSH_HOST}" bash -s <<EOF
+          REMOTE_SCRIPT=$(cat <<'EOS'
             set -e
-            cd "${DEPLOY_PATH}"
-            ${PHP_BIN} artisan down --retry=30 || true
+            cd "$1"
+            if [ -n "$2" ] && command -v "$2" >/dev/null 2>&1; then
+              PHP_CMD="$2"
+            elif [ -x /usr/local/bin/ea-php83 ]; then
+              PHP_CMD="/usr/local/bin/ea-php83"
+            else
+              PHP_CMD="php"
+            fi
+            ${PHP_CMD} artisan down --retry=30 || true
             tar -xzf release.tar.gz
             rm -f release.tar.gz
             mkdir -p storage/framework/{cache,sessions,views} storage/logs bootstrap/cache
             chmod -R 775 storage bootstrap/cache
-            ${PHP_BIN} artisan migrate --force
-            ${PHP_BIN} artisan storage:link || true
-            ${PHP_BIN} artisan config:cache
-            ${PHP_BIN} artisan route:cache
-            ${PHP_BIN} artisan view:cache
-            ${PHP_BIN} artisan queue:restart || true
-            ${PHP_BIN} artisan up
+            ${PHP_CMD} artisan migrate --force
+            ${PHP_CMD} artisan storage:link || true
+            ${PHP_CMD} artisan config:cache
+            ${PHP_CMD} artisan route:cache
+            ${PHP_CMD} artisan view:cache
+            ${PHP_CMD} artisan queue:restart || true
+            ${PHP_CMD} artisan up
             echo "Production deploy complete!"
-          EOF
+          EOS
+          )
+
+          if [ -n "$SSH_KEY" ]; then
+            printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+            chmod 600 ~/.ssh/id_deploy
+            scp -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no -P "$SSH_PORT" release.tar.gz "${SSH_USER}@${SSH_HOST}:${TARGET_PATH}/release.tar.gz"
+            ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no -p "$SSH_PORT" "${SSH_USER}@${SSH_HOST}" "bash -s -- '${TARGET_PATH}' '${PHP_BIN}'" <<< "$REMOTE_SCRIPT"
+          elif [ -n "$SSH_PASSWORD" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq sshpass
+            SSHPASS="$SSH_PASSWORD" sshpass -e scp -o StrictHostKeyChecking=no -P "$SSH_PORT" release.tar.gz "${SSH_USER}@${SSH_HOST}:${TARGET_PATH}/release.tar.gz"
+            SSHPASS="$SSH_PASSWORD" sshpass -e ssh -o StrictHostKeyChecking=no -p "$SSH_PORT" "${SSH_USER}@${SSH_HOST}" "bash -s -- '${TARGET_PATH}' '${PHP_BIN}'" <<< "$REMOTE_SCRIPT"
+          else
+            echo "::error::Neither CPANEL_SSH_KEY nor CPANEL_SSH_PASSWORD secret is set in GitHub Actions Secrets."
+            exit 1
+          fi
 
       - name: Extract release bundle for FTPS fallback
         if: ${{ secrets.CPANEL_SSH_HOST == '' && secrets.CPANEL_FTP_SERVER != '' }}
