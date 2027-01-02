@@ -156,21 +156,27 @@ jobs:
           EOS
           )
 
-          if [ -n "$SSH_KEY" ]; then
-            if printf '%s' "$SSH_KEY" | grep -q "^ssh-"; then
-              echo "::error::CPANEL_SSH_KEY contains a PUBLIC key (starts with ssh-rsa / ssh-ed25519). Please paste the PRIVATE key (starts with -----BEGIN ... PRIVATE KEY-----) from cPanel -> SSH Access -> Manage SSH Keys -> Private Keys -> View/Download, OR set CPANEL_SSH_PASSWORD."
-              exit 1
-            fi
+          DEPLOYED=0
+          if [ -n "$SSH_KEY" ] && ! printf '%s' "$SSH_KEY" | grep -q "^ssh-"; then
             printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
             chmod 600 ~/.ssh/id_deploy
-            scp -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no -P "$TARGET_PORT" release.tar.gz "${TARGET_USER}@${TARGET_HOST}:${TARGET_PATH}/release.tar.gz"
-            ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no -p "$TARGET_PORT" "${TARGET_USER}@${TARGET_HOST}" "bash -s -- '${TARGET_PATH}' '${PHP_BIN}'" <<< "$REMOTE_SCRIPT"
-          elif [ -n "$SSH_PASSWORD" ]; then
+            if scp -i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=no -P "$TARGET_PORT" release.tar.gz "${TARGET_USER}@${TARGET_HOST}:${TARGET_PATH}/release.tar.gz"; then
+              ssh -i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=no -p "$TARGET_PORT" "${TARGET_USER}@${TARGET_HOST}" "bash -s -- '${TARGET_PATH}' '${PHP_BIN}'" <<< "$REMOTE_SCRIPT"
+              DEPLOYED=1
+            else
+              echo "::warning::SSH key authentication was rejected by cPanel (check cPanel -> SSH Access -> Manage SSH Keys -> Manage -> Authorize). Trying CPANEL_SSH_PASSWORD if configured..."
+            fi
+          fi
+
+          if [ "$DEPLOYED" -eq 0 ] && [ -n "$SSH_PASSWORD" ]; then
             sudo apt-get update -qq && sudo apt-get install -y -qq sshpass
             SSHPASS="$SSH_PASSWORD" sshpass -e scp -o StrictHostKeyChecking=no -P "$TARGET_PORT" release.tar.gz "${TARGET_USER}@${TARGET_HOST}:${TARGET_PATH}/release.tar.gz"
             SSHPASS="$SSH_PASSWORD" sshpass -e ssh -o StrictHostKeyChecking=no -p "$TARGET_PORT" "${TARGET_USER}@${TARGET_HOST}" "bash -s -- '${TARGET_PATH}' '${PHP_BIN}'" <<< "$REMOTE_SCRIPT"
-          else
-            echo "::error::Please add either CPANEL_SSH_KEY (private key) or CPANEL_SSH_PASSWORD (cPanel password) in GitHub Actions Secrets."
+            DEPLOYED=1
+          fi
+
+          if [ "$DEPLOYED" -eq 0 ]; then
+            echo "::error::SSH authentication to ${TARGET_USER}@${TARGET_HOST}:${TARGET_PORT} failed. Either click 'Manage -> Authorize' on the imported Public Key in cPanel (SSH Access -> Manage SSH Keys), OR add your cPanel login password as secret CPANEL_SSH_PASSWORD."
             exit 1
           fi
 
