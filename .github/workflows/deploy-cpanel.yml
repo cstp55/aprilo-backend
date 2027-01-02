@@ -29,6 +29,9 @@ concurrency:
   group: deploy-cpanel-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 jobs:
   build-and-verify:
     name: Build Assets & Verify PHP
@@ -72,24 +75,26 @@ jobs:
 
       - name: Package deployment bundle (excludes .env, storage logs, node_modules, git)
         run: |
-          tar --exclude='.git' \
+          tar --warning=no-file-changed \
+              --exclude='.git' \
               --exclude='.github' \
               --exclude='node_modules' \
               --exclude='tests' \
               --exclude='.env' \
               --exclude='prod.env' \
               --exclude='*.zip' \
+              --exclude='*.tar.gz' \
               --exclude='storage/logs/*' \
               --exclude='storage/framework/cache/data/*' \
               --exclude='storage/framework/sessions/*' \
               --exclude='storage/framework/views/*' \
-              -czf release.tar.gz .
+              -czf "${{ runner.temp }}/release.tar.gz" .
 
       - name: Upload release artifact
         uses: actions/upload-artifact@v4
         with:
           name: aprilo-backend-release
-          path: product/backend/release.tar.gz
+          path: ${{ runner.temp }}/release.tar.gz
           retention-days: 3
 
   deploy-production:
